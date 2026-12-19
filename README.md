@@ -16,6 +16,8 @@
 
 ---
 
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the system map, design decisions and known security gaps.
+
 ## Table of Contents
 - [Overview](#overview)
 - [Features](#features)
@@ -40,7 +42,7 @@ PodLink connects people in small pods (4-6 members) to pursue personal growth go
 - Authentication & Identity: Email/password (bcrypt), Google OAuth, NextAuth.js JWT sessions, email verification, protected routes, rate limits, reCAPTCHA v2.
 - Pods & Matching: AI-powered matching on goal type, category, timezone, and availability; AI-generated pod names; demo pods auto-filled by bots.
 - Chat & Real-Time: Socket.IO messaging with presence, typing indicators, read receipts, reactions, image uploads (Cloudinary), connection status, separators, auto-scroll.
-- Streaks & Gamification: Daily check-ins, longest/current streaks, restoration (1 per 30 days), calendars, pod/global leaderboards, badges.
+- Streaks & Gamification: Daily check-ins, longest/current streaks, restoration (up to 3 missed days restored per calendar month), calendars, pod/global leaderboards, badges.
 - Crisis Toolkit: One-click alerts to pods, AI companion responses, coping strategies, hotline directory, alert resolution tracking.
 - Content Safety: AI moderation (OpenRouter) plus keyword patterns; blocks unsafe content before send; auto-deletes after multiple reports.
 - AI Integrations: OpenRouter primary (multiple models) with optional Gemini fallback; generates names, pod names, supportive responses, and moderation decisions.
