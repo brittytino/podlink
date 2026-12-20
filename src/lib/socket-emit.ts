@@ -1,4 +1,11 @@
 // Helper to emit socket events from API routes
+
+function emitHeaders(): Record<string, string> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (process.env.SOCKET_EMIT_SECRET) headers['x-emit-secret'] = process.env.SOCKET_EMIT_SECRET;
+  return headers;
+}
+
 // This connects to the socket.io server to broadcast messages
 
 export async function emitToPod(podId: string, event: string, data: any) {
@@ -11,7 +18,7 @@ export async function emitToPod(podId: string, event: string, data: any) {
     
     const response = await fetch(emitUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: emitHeaders(),
       body: JSON.stringify({
         room: podId,
         event,
@@ -39,7 +46,7 @@ export async function emitToUser(userId: string, event: string, data: any) {
     
     const response = await fetch(emitUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: emitHeaders(),
       body: JSON.stringify({
         room: `user-${userId}`,
         event,

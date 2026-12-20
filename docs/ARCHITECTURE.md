@@ -61,8 +61,8 @@ Code: `src/app/api/alerts/*`, `prisma/schema.prisma` (`CrisisAlert`, `CrisisTool
 
 ## Known gaps (please read before deploying)
 
-1. **The socket server does not authenticate connections.** `join-pod`, `send-message` and `crisis-alert` trust the `userId` and `podId` sent by the client, and there is no check that the socket belongs to a logged-in member of that pod. Anyone who can reach port 3001 and guesses or obtains a pod id could listen to or inject into that pod's room. Fix: verify the NextAuth session or a signed token in a Socket.IO `io.use` middleware, and derive `userId` and allowed pods from it.
-2. **The internal `/emit` endpoint is unauthenticated** and listens on all interfaces. Anyone who can reach port 3002 can broadcast any event into any room. Fix: bind to `127.0.0.1` or require a shared secret header that `socket-emit.ts` sends.
+1. ~~The socket server does not authenticate connections.~~ **Fixed.** The browser fetches a 10-minute signed token from `/api/socket/token` (pod id read from the database) and the socket server rejects any connection without a valid one. Rooms are derived from the token, never from client-sent ids, and sender identity comes from the token. See `socket-auth.mjs` and `test/socket-server.test.mjs`.
+2. ~~The internal `/emit` endpoint is unauthenticated.~~ **Fixed.** It requires the `SOCKET_EMIT_SECRET` header, listens on `127.0.0.1` by default and caps request size. Residual: a pod member can still emit `message-deleted`, `message-reaction` and `alert-resolved` for their own pod (UI-only events, not data changes); moving these to server-originated emits would close that.
 3. **Moderation prompt injection** (see ADR-4).
 4. The README previously said streak restores were "1 per 30 days"; the code allows 3 per calendar month. The README now matches the code.
 5. Test coverage is limited to scripts under `scripts/`; there is no automated test suite or CI workflow.

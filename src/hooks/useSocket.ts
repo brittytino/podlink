@@ -24,6 +24,14 @@ export function useSocket() {
     
     if (!socket || !socket.connected) {
       socket = io(socketUrl, {
+        // The server rejects connections without a token minted for the logged-in member.
+        // A function is used so every (re)connect fetches a fresh one.
+        auth: (cb) => {
+          fetch('/api/socket/token', { cache: 'no-store' })
+            .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`token ${r.status}`))))
+            .then((d) => cb({ token: d.token }))
+            .catch(() => cb({}));
+        },
         // Prefer polling on mobile, websocket on desktop
         transports: isMobile ? ['polling', 'websocket'] : ['websocket', 'polling'],
         // Enable reconnection with exponential backoff
