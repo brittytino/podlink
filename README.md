@@ -18,6 +18,11 @@
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the system map, design decisions and known security gaps.
 
+<p align="center">
+  <img src="docs/images/podlink-home.png" alt="PodLink landing page" width="860" />
+  <br /><sub>PodLink landing page</sub>
+</p>
+
 ## Table of Contents
 - [Overview](#overview)
 - [Features](#features)
