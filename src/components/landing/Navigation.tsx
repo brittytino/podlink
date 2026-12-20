@@ -29,7 +29,7 @@ export default function Navigation({ scrollDirection, githubStars, isStarred, se
   useEffect(() => {
     const fetchGitHubStats = async () => {
       try {
-        const response = await fetch('https://api.github.com/repos/brittytino/podlink', {
+        const response = await fetch('https://api.github.com/repos/brittytino/podlink-accountability-pods', {
           headers: {
             'Accept': 'application/vnd.github.v3+json',
           },
@@ -103,7 +103,7 @@ export default function Navigation({ scrollDirection, githubStars, isStarred, se
           <div className="hidden md:flex items-center gap-3">
             {/* GitHub Stats Button with Star and Fork Count */}
             <motion.a 
-              href="https://github.com/brittytino/podlink" 
+              href="https://github.com/brittytino/podlink-accountability-pods" 
               target="_blank" 
               rel="noopener noreferrer"
               whileHover={{ scale: 1.03 }}
@@ -225,7 +225,7 @@ export default function Navigation({ scrollDirection, githubStars, isStarred, se
               
               <div className="pt-4 border-t border-slate-200 space-y-2">
                 <motion.a
-                  href="https://github.com/brittytino/podlink"
+                  href="https://github.com/brittytino/podlink-accountability-pods"
                   target="_blank"
                   rel="noopener noreferrer"
                   initial={{ opacity: 0, x: -20 }}
