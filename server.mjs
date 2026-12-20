@@ -1,6 +1,8 @@
 import { createServer } from 'http';
 import { Server } from 'socket.io';
 import { createServer as createHttpServer } from 'http';
+import { pathToFileURL } from 'node:url';
+import { verifySocketToken, secretsMatch, resolveSecrets } from './socket-auth.mjs';
 
 const httpServer = createServer();
 
@@ -63,122 +65,145 @@ const io = new Server(httpServer, {
 
 const onlineUsers = new Map();
 
+const { tokenSecret, emitSecret } = resolveSecrets();
+const isProduction = process.env.NODE_ENV === 'production';
+if (!tokenSecret) {
+  if (isProduction) {
+    console.error('SOCKET_AUTH_SECRET (or AUTH_SECRET / NEXTAUTH_SECRET) must be set. Refusing to start without socket authentication.');
+    process.exit(1);
+  }
+  console.warn('No socket auth secret configured: every connection will be rejected. Set SOCKET_AUTH_SECRET or NEXTAUTH_SECRET.');
+}
+
+// Reject any connection that does not carry a valid token minted by the app for a logged-in member.
+io.use((socket, next) => {
+  const claims = verifySocketToken(socket.handshake.auth?.token, tokenSecret);
+  if (!claims) return next(new Error('unauthorized'));
+  socket.data.user = { id: claims.sub, username: claims.username || 'member', podId: claims.podId || null };
+  next();
+});
+
+const str = (v, max = 200) => (typeof v === 'string' ? v.slice(0, max) : undefined);
+
 io.on('connection', (socket) => {
-  console.log('User connected:', socket.id);
+  const { id: userId, username, podId } = socket.data.user;
+  const inPod = () => podId && socket.rooms.has(podId);
 
-  socket.on('join-user-room', (userId) => {
-    const userRoom = `user-${userId}`;
-    socket.join(userRoom);
-    console.log(`User ${userId} joined personal room: ${userRoom}`);
-  });
+  // Members are only ever placed in rooms they own. Any userId / podId the client sends is ignored.
+  socket.join(`user-${userId}`);
 
-  socket.on('join-pod', ({ userId, podId, username }) => {
+  socket.on('join-user-room', () => socket.join(`user-${userId}`));
+
+  socket.on('join-pod', () => {
+    if (!podId) return socket.emit('socket-error', { code: 'no-pod' });
     socket.join(podId);
     onlineUsers.set(userId, { socketId: socket.id, podId, username });
-    
-    // Get all online users in this pod
+
     const podOnlineUsers = Array.from(onlineUsers.entries())
       .filter(([, data]) => data.podId === podId)
       .map(([id]) => id);
-    
-    // Send current online users to the joining user
+
     socket.emit('online-users', { userIds: podOnlineUsers });
-    
-    // Notify other pod members that this user came online
     socket.to(podId).emit('user-online', { userId, username });
-    
-    console.log(`${username} joined pod ${podId}. Online users: ${podOnlineUsers.length}`);
   });
 
-  socket.on('send-message', ({ podId, message, userId, username, displayName, avatarUrl }) => {
+  socket.on('send-message', ({ message, displayName, avatarUrl } = {}) => {
+    if (!inPod() || !message || typeof message !== 'object') return;
     io.to(podId).emit('new-message', {
       id: message.id,
-      messageText: message.messageText,
+      messageText: str(message.messageText, 5000),
       userId,
       username,
-      displayName: displayName || username, // Use displayName for anonymity
-      avatarUrl,
+      displayName: str(displayName, 80) || username,
+      avatarUrl: str(avatarUrl, 500),
       createdAt: message.createdAt,
-      isCrisisResponse: message.isCrisisResponse,
+      isCrisisResponse: Boolean(message.isCrisisResponse),
     });
   });
 
-  socket.on('crisis-alert', ({ podId, alert, username, userId }) => {
-    // Broadcast to pod members EXCEPT the sender
+  socket.on('crisis-alert', ({ alert } = {}) => {
+    if (!inPod() || !alert || typeof alert !== 'object') return;
     socket.to(podId).emit('crisis-alert-received', {
       alertId: alert.id,
       userId,
       username,
-      message: alert.message,
+      message: str(alert.message, 2000),
       createdAt: alert.createdAt,
     });
   });
 
-  socket.on('typing', ({ podId, username }) => {
-    socket.to(podId).emit('user-typing', { username });
+  socket.on('typing', () => {
+    if (inPod()) socket.to(podId).emit('user-typing', { username });
   });
 
-  socket.on('stop-typing', ({ podId }) => {
-    socket.to(podId).emit('user-stop-typing');
+  socket.on('stop-typing', () => {
+    if (inPod()) socket.to(podId).emit('user-stop-typing');
   });
 
-  socket.on('alert-resolved', ({ podId, alertId }) => {
-    io.to(podId).emit('alert-resolved', { alertId });
+  socket.on('alert-resolved', ({ alertId } = {}) => {
+    if (inPod()) io.to(podId).emit('alert-resolved', { alertId });
   });
 
-  socket.on('message-reaction', ({ podId, messageId, reactions }) => {
-    io.to(podId).emit('message-reaction', { messageId, reactions });
+  socket.on('message-reaction', ({ messageId, reactions } = {}) => {
+    if (inPod()) io.to(podId).emit('message-reaction', { messageId, reactions });
   });
 
-  socket.on('message-deleted', ({ podId, messageId }) => {
-    io.to(podId).emit('message-deleted', { messageId });
+  socket.on('message-deleted', ({ messageId } = {}) => {
+    if (inPod()) io.to(podId).emit('message-deleted', { messageId });
   });
 
   socket.on('disconnect', () => {
-    const userEntry = Array.from(onlineUsers.entries()).find(
-      ([, data]) => data.socketId === socket.id
-    );
-
-    if (userEntry) {
-      const [userId, { podId, username }] = userEntry;
+    const entry = onlineUsers.get(userId);
+    if (entry && entry.socketId === socket.id) {
       onlineUsers.delete(userId);
-      io.to(podId).emit('user-offline', { userId, username });
-      console.log(`${username} disconnected`);
+      io.to(entry.podId).emit('user-offline', { userId, username });
     }
   });
 });
 
-// HTTP endpoint for emitting events from API routes
+// Internal endpoint the Next.js API routes use to broadcast. Requires a shared secret and listens on
+// localhost by default, so it is not reachable from the internet.
+const MAX_EMIT_BODY = 64 * 1024;
 const emitServer = createHttpServer((req, res) => {
-  if (req.method === 'POST' && req.url === '/emit') {
-    let body = '';
-    req.on('data', chunk => {
-      body += chunk.toString();
-    });
-    req.on('end', () => {
-      try {
-        const { room, event, data } = JSON.parse(body);
-        io.to(room).emit(event, data);
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: true }));
-      } catch (error) {
-        res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Invalid request' }));
-      }
-    });
-  } else {
-    res.writeHead(404);
-    res.end('Not found');
+  const reply = (code, body) => {
+    res.writeHead(code, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(body));
+  };
+  if (req.method !== 'POST' || req.url !== '/emit') return reply(404, { error: 'Not found' });
+  if (!emitSecret) {
+    if (isProduction) return reply(503, { error: 'Emit endpoint disabled: SOCKET_EMIT_SECRET is not set' });
+  } else if (!secretsMatch(req.headers['x-emit-secret'], emitSecret)) {
+    return reply(401, { error: 'Unauthorized' });
   }
+  let body = '';
+  let tooLarge = false;
+  req.on('data', (chunk) => {
+    body += chunk;
+    if (body.length > MAX_EMIT_BODY) {
+      tooLarge = true;
+      req.destroy();
+    }
+  });
+  req.on('end', () => {
+    if (tooLarge) return;
+    try {
+      const { room, event, data } = JSON.parse(body);
+      if (typeof room !== 'string' || typeof event !== 'string' || !room || !event) throw new Error('bad shape');
+      io.to(room).emit(event, data);
+      reply(200, { success: true });
+    } catch {
+      reply(400, { error: 'Invalid request' });
+    }
+  });
 });
 
 const PORT = process.env.SOCKET_PORT || 3001;
 const EMIT_PORT = process.env.SOCKET_EMIT_PORT || 3002;
+const EMIT_HOST = process.env.SOCKET_EMIT_HOST || '127.0.0.1';
 
-httpServer.listen(PORT, () => {
-  console.log(`🔌 Socket.io server running on port ${PORT}`);
-});
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  httpServer.listen(PORT, () => console.log(`Socket.io server running on port ${PORT}`));
+  emitServer.listen(EMIT_PORT, EMIT_HOST, () => console.log(`Socket emit server on ${EMIT_HOST}:${EMIT_PORT}`));
+}
 
-emitServer.listen(EMIT_PORT, () => {
-  console.log(`📡 Socket emit server running on port ${EMIT_PORT}`);
-});
+export { io, httpServer, emitServer };
