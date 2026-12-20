@@ -108,6 +108,7 @@ Create `.env` (or `.env.local`). Key entries:
 - Auth: `NEXTAUTH_URL`, `NEXTAUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`
 - AI: `OPENROUTER_API`, optional `GEMINI_API_KEY`
 - Media: `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `CLOUDINARY_URL`
+- Socket security: `SOCKET_AUTH_SECRET` (falls back to `NEXTAUTH_SECRET`; the socket server refuses to start in production without one), `SOCKET_EMIT_SECRET` (shared by the app and socket server; the internal `/emit` endpoint is disabled in production without it), optional `SOCKET_EMIT_HOST` (default `127.0.0.1`)
 - Abuse protection: `NEXT_PUBLIC_RECAPTCHA_SITE_KEY`, `RECAPTCHA_SECRET_KEY`
 - Email (if used): SMTP credentials for Nodemailer
 
