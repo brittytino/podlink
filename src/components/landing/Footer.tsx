@@ -38,7 +38,7 @@ const socialLinks = [
   {
     name: 'GitHub',
     icon: Github,
-    href: 'https://github.com/brittytino/podlink',
+    href: 'https://github.com/brittytino/podlink-accountability-pods',
     color: 'hover:text-slate-900',
     gradient: 'from-slate-600 to-slate-800'
   },

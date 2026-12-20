@@ -22,7 +22,7 @@ This project and everyone participating in it is governed by our [Code of Conduc
 
 ### Reporting Bugs 🐛
 
-Before creating bug reports, please check the [existing issues](https://github.com/brittytino/podlink/issues) to avoid duplicates.
+Before creating bug reports, please check the [existing issues](https://github.com/brittytino/podlink-accountability-pods/issues) to avoid duplicates.
 
 When creating a bug report, include:
 

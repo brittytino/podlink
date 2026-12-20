@@ -82,7 +82,7 @@ podlink/
 ### Quickstart
 
 ```bash
-git clone https://github.com/brittytino/podlink.git
+git clone https://github.com/brittytino/podlink-accountability-pods.git
 cd podlink
 npm install
 cp .env.example .env

@@ -12,7 +12,7 @@ This document describes how to work on PodLink locally, run quality checks, and 
 
 2. Clone and install:
    ```bash
-   git clone https://github.com/brittytino/podlink.git
+   git clone https://github.com/brittytino/podlink-accountability-pods.git
    cd podlink
    npm install
    ```
