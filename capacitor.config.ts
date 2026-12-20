@@ -7,7 +7,7 @@ const config: CapacitorConfig = {
   server: {
     androidScheme: 'https',
     allowNavigation: [
-      'podlink.tinobritty.me',
+      'podlink.tinobritty.in',
       'podlink-chi.vercel.app'
     ]
     // url: 'https://your-podlink-deployment.vercel.app', // Un-comment and set your production URL here

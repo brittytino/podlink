@@ -46,7 +46,7 @@ jobs:
               <p>Connecting to server...</p>
             </div>
             <script>
-              const URLS = ['https://podlink.tinobritty.me/', 'https://podlink-chi.vercel.app/'];
+              const URLS = ['https://podlink.tinobritty.in/', 'https://podlink-chi.vercel.app/'];
               async function connect() {
                   for (const url of URLS) {
                       try {
