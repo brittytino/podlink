@@ -1,5 +1,5 @@
 {
-  "buildCommand": "prisma generate && next build",
   "framework": "nextjs",
+  "buildCommand": "npm run build:vercel",
   "crons": [{ "path": "/api/cron/hourly", "schedule": "0 18 * * *" }]
 }

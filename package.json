@@ -19,6 +19,7 @@
     "dev:next": "next dev",
     "dev:socket": "node --env-file-if-exists=.env --env-file-if-exists=.env.local server.mjs",
     "build": "prisma generate && next build",
+    "build:vercel": "if [ \"$VERCEL_ENV\" = production ]; then prisma migrate deploy; fi && npm run build",
     "postinstall": "prisma generate",
     "start": "concurrently -k -n web,socket,jobs \"npm run start:next\" \"npm run start:socket\" \"npm run start:jobs\"",
     "start:next": "next start",

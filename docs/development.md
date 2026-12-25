@@ -32,4 +32,12 @@ Edit `prisma/schema.prisma`, run `npm run db:migrate:dev -- --name what_changed`
 
 ## Android
 
-`npm run mobile:sync`, then `npm run mobile:open`. The app is a window onto a server: set `server.url` in `capacitor.config.ts` to yours.
+The app is a window onto your server:
+
+```bash
+mkdir -p out && echo PodLink > out/index.html
+APP_URL=https://pods.example.com npm run mobile:sync
+npm run mobile:open
+```
+
+Pushing a `v*` tag builds an APK on GitHub. Set the repository variable `APP_URL` first (Settings, Secrets and variables, Actions, Variables).
