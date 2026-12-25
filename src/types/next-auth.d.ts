@@ -1,36 +1,8 @@
 import 'next-auth';
 
 declare module 'next-auth' {
+  /** Just enough to find the member. Everything else is read from the database on each request. */
   interface Session {
-    user: {
-      id: string;
-      email: string;
-      name: string;
-      image: string;
-      username: string;
-      onboardingComplete: boolean;
-      podId: string | null;
-      timezone?: string;
-    };
-  }
-
-  interface User {
-    id: string;
-    email: string;
-    name: string;
-    image?: string;
-    username: string;
-    onboardingComplete: boolean;
-  }
-}
-
-declare module 'next-auth/jwt' {
-  interface JWT {
-    id: string;
-    username: string;
-    onboardingComplete: boolean;
-    podId: string | null;
-    avatarUrl: string | null;
-    timezone?: string;
+    user: { id: string; sessionVersion: number };
   }
 }

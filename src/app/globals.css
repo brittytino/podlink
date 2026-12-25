@@ -1,314 +1,198 @@
-@import "tailwindcss";
-@import "tw-animate-css";
+@import 'tailwindcss';
+@import 'tw-animate-css';
 
-@custom-variant dark (&:is(.dark *));
-@custom-variant xs (@media (min-width: 475px));
+@custom-variant dark (&:where(.dark, .dark *));
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-  --color-sidebar-ring: var(--sidebar-ring);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar: var(--sidebar);
-  --color-chart-5: var(--chart-5);
-  --color-chart-4: var(--chart-4);
-  --color-chart-3: var(--chart-3);
-  --color-chart-2: var(--chart-2);
-  --color-chart-1: var(--chart-1);
-  --color-ring: var(--ring);
-  --color-input: var(--input);
-  --color-border: var(--border);
-  --color-destructive: var(--destructive);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-accent: var(--accent);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-muted: var(--muted);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-secondary: var(--secondary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-primary: var(--primary);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-popover: var(--popover);
-  --color-card-foreground: var(--card-foreground);
-  --color-card: var(--card);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-}
-
+/*
+ * Colour names say what something is for, so pages never pick raw values.
+ * Coral is the brand. Green only ever means "on track". Every text pairing below meets WCAG AA.
+ */
 :root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --paper: #faf8fb;
+  --card: #ffffff;
+  --sunken: #f1edf4;
+  --ink: #241a2e;
+  --ink-soft: #655a70;
+  --line: #e4dde9;
+  --line-strong: #948a9e;
+  --brand: #c9244a;
+  --brand-hover: #ad1b3d;
+  --on-brand: #ffffff;
+  --brand-soft: #ffe9ed;
+  --brand-bright: #ff5370;
+  --good: #17734a;
+  --good-soft: #def5e8;
+  --good-bright: #2bb673;
+  --alert: #8a4b00;
+  --alert-soft: #fff0d9;
+  color-scheme: light;
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --paper: #16111c;
+  --card: #1f1828;
+  --sunken: #2a2135;
+  --ink: #f4eff7;
+  --ink-soft: #b3a7be;
+  --line: #362c43;
+  --line-strong: #7f7290;
+  --brand: #ff7c92;
+  --brand-hover: #ff97a8;
+  --on-brand: #2b0710;
+  --brand-soft: #44202f;
+  --brand-bright: #ff5370;
+  --good: #63dba4;
+  --good-soft: #17392b;
+  --good-bright: #3fcf8b;
+  --alert: #ffc673;
+  --alert-soft: #40301a;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-white: #fff;
+  --color-black: #000;
+  --color-paper: var(--paper);
+  --color-card: var(--card);
+  --color-sunken: var(--sunken);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-on-brand: var(--on-brand);
+  --color-brand-soft: var(--brand-soft);
+  --color-brand-bright: var(--brand-bright);
+  --color-good: var(--good);
+  --color-good-soft: var(--good-soft);
+  --color-good-bright: var(--good-bright);
+  --color-alert: var(--alert);
+  --color-alert-soft: var(--alert-soft);
+  --font-sans: 'Figtree Variable', system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
+  --font-display: 'Bricolage Grotesque Variable', 'Figtree Variable', system-ui, sans-serif;
+  --shadow-lift: 0 1px 2px rgb(36 26 46 / 0.06), 0 8px 24px -12px rgb(36 26 46 / 0.18);
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    border-color: var(--line);
+  }
+  html {
+    scroll-padding-top: 5rem;
+    -webkit-text-size-adjust: 100%;
   }
   body {
-    @apply bg-background text-foreground antialiased;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
   }
-  
-  /* Smooth scrolling */
-  html {
-    scroll-behavior: smooth;
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    line-height: 1.12;
+    letter-spacing: -0.015em;
+    text-wrap: balance;
   }
-  
-  /* Better mobile tap targets */
-  button, a {
-    @apply touch-manipulation;
+  p,
+  li {
+    text-wrap: pretty;
+  }
+  button:not(:disabled),
+  summary,
+  [role='button'] {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 3px solid var(--brand-bright);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--brand-bright);
+    color: #2b0710;
   }
 }
 
-@layer utilities {
-  /* Flicker animation for fire emoji */
-  @keyframes flicker {
-    0%, 100% {
-      opacity: 1;
-      transform: scale(1);
-    }
-    25% {
-      opacity: 0.9;
-      transform: scale(1.05);
-    }
-    50% {
-      opacity: 0.95;
-      transform: scale(0.98);
-    }
-    75% {
-      opacity: 0.9;
-      transform: scale(1.02);
-    }
+/* Long-form pages: about, privacy, terms, docs */
+@layer components {
+  .prose {
+    max-width: 44rem;
+    font-size: 1.0625rem;
   }
-  
-  .animate-flicker {
-    animation: flicker 2s ease-in-out infinite;
+  .prose h2 {
+    margin: 2.75rem 0 0.75rem;
+    font-size: 1.5rem;
+    font-weight: 700;
   }
-  
-  /* Custom scrollbar */
-  .custom-scrollbar::-webkit-scrollbar {
-    width: 8px;
+  .prose h3 {
+    margin: 1.75rem 0 0.5rem;
+    font-size: 1.125rem;
+    font-weight: 700;
   }
-  
-  .custom-scrollbar::-webkit-scrollbar-track {
-    background: transparent;
+  .prose p,
+  .prose ul,
+  .prose ol,
+  .prose pre,
+  .prose table {
+    margin: 0 0 1rem;
   }
-  
-  .custom-scrollbar::-webkit-scrollbar-thumb {
-    background: oklch(0.556 0 0);
-    border-radius: 4px;
+  .prose ul {
+    list-style: disc;
+    padding-left: 1.25rem;
   }
-  
-  .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-    background: oklch(0.708 0 0);
+  .prose ol {
+    list-style: decimal;
+    padding-left: 1.25rem;
   }
-  
-  .dark .custom-scrollbar::-webkit-scrollbar-thumb {
-    background: oklch(0.708 0 0);
+  .prose li {
+    margin: 0.35rem 0;
   }
-  
-  .dark .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-    background: oklch(0.556 0 0);
+  .prose li::marker {
+    color: var(--ink-soft);
   }
+  .prose a:not([class]) {
+    color: var(--brand);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .prose code {
+    border-radius: 6px;
+    background: var(--sunken);
+    padding: 0.1em 0.35em;
+    font-size: 0.9em;
+  }
+  .prose pre {
+    overflow-x: auto;
+    border-radius: 14px;
+    background: var(--sunken);
+    padding: 1rem 1.125rem;
+    font-size: 0.9375rem;
+  }
+  .prose pre code {
+    background: none;
+    padding: 0;
+  }
+}
 
-  /* Modern chat styles */
-  .chat-container {
-    scrollbar-width: thin;
-    scrollbar-color: oklch(0.556 0 0) transparent;
+@keyframes ring-in {
+  from {
+    stroke-dashoffset: var(--segment);
   }
+}
 
-  /* Mobile safe area */
-  .safe-area-inset-bottom {
-    padding-bottom: env(safe-area-inset-bottom);
-  }
-
-  /* Smooth animations */
-  .transition-smooth {
-    transition: all 0.2s ease-in-out;
-  }
-
-  /* Message bubble hover effects */
-  .message-bubble {
-    @apply transition-all duration-200 ease-in-out;
-  }
-
-  .message-bubble:hover {
-    @apply shadow-sm;
-  }
-
-  /* Typing indicator animation */
-  @keyframes typing {
-    0%, 60% {
-      transform: translateY(0);
-      opacity: 0.4;
-    }
-    30% {
-      transform: translateY(-10px);
-      opacity: 1;
-    }
-  }
-
-  .typing-dot {
-    animation: typing 1.4s infinite;
-  }
-
-  .typing-dot:nth-child(2) {
-    animation-delay: 0.2s;
-  }
-
-  .typing-dot:nth-child(3) {
-    animation-delay: 0.4s;
-  }
-
-  /* Enhanced focus states */
-  .focus-ring {
-    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2;
-  }
-
-  /* Glass morphism effect */
-  .glass {
-    backdrop-filter: blur(16px);
-    background: oklch(1 0 0 / 0.8);
-  }
-
-  .dark .glass {
-    background: oklch(0.145 0 0 / 0.8);
-  }
-
-  /* Toast styling for better visibility */
-  [data-sonner-toast] {
-    color: #000000 !important;
-  }
-  
-  [data-sonner-toast] [data-description] {
-    color: #000000 !important;
-    opacity: 1 !important;
-    font-weight: 500 !important;
-  }
-  
-  [data-sonner-toast] [data-title] {
-    color: #000000 !important;
-    font-weight: 600 !important;
-  }
-
-  /* Custom toast classes for specific variants */
-  .toast-destructive,
-  .toast-destructive * {
-    color: #000000 !important;
-  }
-
-  .toast-success,
-  .toast-success * {
-    color: #000000 !important;
-  }
-
-  .toast-default,
-  .toast-default *,
-  .toast-custom,
-  .toast-custom * {
-    color: #000000 !important;
-  }
-
-  /* Dark mode toast styling */
-  .dark [data-sonner-toast] {
-    color: #ffffff !important;
-  }
-  
-  .dark [data-sonner-toast] [data-description] {
-    color: #ffffff !important;
-    opacity: 0.9 !important;
-  }
-  
-  .dark [data-sonner-toast] [data-title] {
-    color: #ffffff !important;
-  }
-
-  .dark .toast-destructive,
-  .dark .toast-destructive * {
-    color: #ffffff !important;
-  }
-
-  .dark .toast-success,
-  .dark .toast-success * {
-    color: #ffffff !important;
-  }
-
-  .dark .toast-default,
-  .dark .toast-default *,
-  .dark .toast-custom,
-  .dark .toast-custom * {
-    color: #ffffff !important;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

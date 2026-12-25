@@ -1,82 +1,35 @@
-# Development Guide
+# Development
 
-This document describes how to work on PodLink locally, run quality checks, and understand the system architecture.
+You need Node.js 22 and PostgreSQL. Set up as in the [README](../README.md#run-it), then `npm run dev`. The app is on port 3000 and live chat on 3001.
 
-## Local Setup
+## Where things are
 
-1. Install prerequisites:
-   - Node.js 20+
-   - npm 9+
-   - PostgreSQL (or Neon)
-   - Git
+| | |
+| --- | --- |
+| `src/app/(site)` | Public pages |
+| `src/app/(auth)`, `onboarding`, `join` | Getting in |
+| `src/app/(app)` | Pages for members |
+| `src/app/api` | The API. Routes are thin and call `src/lib` |
+| `src/lib` | Rules and data access |
+| `src/components/ui` | Buttons, fields, dialogs |
+| `server.mjs` | Live chat server |
+| `scripts` | Setup, hourly jobs, making moderators |
+| `android` | Capacitor project |
 
-2. Clone and install:
-   ```bash
-   git clone https://github.com/brittytino/podlink-accountability-pods.git
-   cd podlink
-   npm install
-   ```
+## Tests
 
-3. Environment variables:
-   ```bash
-   cp .env.example .env
-   # Fill in DATABASE_URL, OPENROUTER_API, CLOUDINARY_*, NEXTAUTH_*, RECAPTCHA_*, etc.
-   ```
+| Command | What it covers |
+| --- | --- |
+| `npm run check` | Lint, types, unit tests and the live chat server. No database. |
+| `npm run build && npm run test:integration` | The API, including tries at reading other people's data |
+| `npm run test:e2e` | Whole journeys in a desktop and a phone browser. Uses the build too. |
 
-4. Database setup:
-   ```bash
-   npx prisma db push
-   npm run db:seed   # optional
-   ```
+The last two empty the database in `TEST_DATABASE_URL` (`podlink_test` on localhost unless set). They refuse one without "test" in its name. To run both at once, give one its own `TEST_PORT` and `TEST_DATABASE_URL`. The browser tests need port 3001, so stop `npm run dev` first.
 
-5. Run locally:
-   ```bash
-   npm run dev
-   # Next.js at http://localhost:3000
-   # Socket server at http://localhost:3001
-   ```
+## Changing the database
 
-## Project Layout
+Edit `prisma/schema.prisma`, run `npm run db:migrate:dev -- --name what_changed`, and commit the migration.
 
-- `src/app` — Next.js App Router pages and API routes
-- `src/components` — UI components (auth, dashboard, pod, toolkit, etc.)
-- `src/lib` — Utilities (auth, Prisma client, sockets, AI integrations)
-- `src/hooks` — React hooks
-- `prisma` — Schema and migrations
-- `scripts` — Maintenance utilities
+## Android
 
-## Quality Checks
-
-- Lint: `npm run lint`
-- Type check/build: `npm run build`
-- Format: use the repo's ESLint + Prettier settings (run lint before PRs)
-
-## Database Notes
-
-- ORM: Prisma; primary database: PostgreSQL (Neon friendly)
-- Migrations live in `prisma/migrations`
-- Seed data: `npm run db:seed`
-
-## Real-Time Stack
-
-- Socket.IO server runs alongside Next.js (ports 3001/3002)
-- Presence, typing indicators, read receipts, reactions, and crisis alerts use sockets
-
-## AI Integrations
-
-- Primary provider: OpenRouter (multiple models supported)
-- Fallback provider: Google Gemini (optional)
-- Content moderation and generated names/responses depend on these keys
-
-## Deployment Hints
-
-- Next.js can run on Vercel; the socket server must be hosted separately (e.g., Fly.io, Railway, or a Node host) and pointed to by the client.
-- Configure environment variables in the hosting provider; do not commit secrets.
-
-## Contribution Flow
-
-- Branch from `main`; use `feature/*` or `fix/*` prefixes
-- Follow Conventional Commits (e.g., `feat(chat): add reactions`)
-- Open PRs with the provided template and ensure lint/build pass
-
-For more, see the main README and CONTRIBUTING guides.
+`npm run mobile:sync`, then `npm run mobile:open`. The app is a window onto a server: set `server.url` in `capacitor.config.ts` to yours.

@@ -1,71 +1,16 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
+import { ApiError, readBody, route } from '@/lib/api';
 import { prisma } from '@/lib/prisma';
+import { clientIp, limit } from '@/lib/rate-limit';
+import { hashToken } from '@/lib/tokens';
 
-/**
- * Verify email with token
- * GET /api/auth/verify-email?token=xxx
- */
-export async function GET(request: NextRequest) {
-  try {
-    const { searchParams } = new URL(request.url);
-    const token = searchParams.get('token');
-
-    if (!token) {
-      return NextResponse.json(
-        { error: 'Verification token is required' },
-        { status: 400 }
-      );
-    }
-
-    // Find user with this verification token
-    const user = await prisma.user.findUnique({
-      where: { verificationToken: token },
-    });
-
-    if (!user) {
-      return NextResponse.json(
-        { error: 'Invalid or expired verification token' },
-        { status: 400 }
-      );
-    }
-
-    // Check if token has expired (24 hours)
-    if (user.verificationTokenExpiry && user.verificationTokenExpiry < new Date()) {
-      return NextResponse.json(
-        { error: 'Verification token has expired. Please request a new one.' },
-        { status: 400 }
-      );
-    }
-
-    // Check if already verified
-    if (user.emailVerified) {
-      // Redirect to login with success message
-      return NextResponse.redirect(
-        new URL('/login?verified=true&message=Email already verified', request.url)
-      );
-    }
-
-    // Verify the email
-    await prisma.user.update({
-      where: { id: user.id },
-      data: {
-        emailVerified: true,
-        verificationToken: null,
-        verificationTokenExpiry: null,
-      },
-    });
-
-    console.log('✅ Email verified successfully for user:', user.email);
-
-    // Redirect to login page with success message
-    return NextResponse.redirect(
-      new URL('/login?verified=true&message=Email verified successfully! You can now login.', request.url)
-    );
-  } catch (error: any) {
-    console.error('❌ Email verification error:', error);
-    return NextResponse.json(
-      { error: 'Failed to verify email. Please try again.' },
-      { status: 500 }
-    );
-  }
-}
+/** A POST from the page, not the link itself, so mail scanners that open links don't use it up. */
+export const POST = route(async (req) => {
+  await limit('token', clientIp(req.headers));
+  const { token } = await readBody(req, z.object({ token: z.string().min(1).max(200) }));
+  const { count } = await prisma.user.updateMany({
+    where: { verificationToken: hashToken(token), verificationTokenExpiry: { gt: new Date() } },
+    data: { emailVerified: true, verificationToken: null, verificationTokenExpiry: null },
+  });
+  if (count === 0) throw new ApiError(400, 'This link has expired or was already used. Ask for a new one below.');
+});

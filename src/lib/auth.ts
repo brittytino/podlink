@@ -1,326 +1,142 @@
-import type { NextAuthConfig } from 'next-auth';
-import CredentialsProvider from 'next-auth/providers/credentials';
-import GoogleProvider from 'next-auth/providers/google';
-import bcrypt from 'bcryptjs';
-import prisma from './prisma';
-import NextAuth from 'next-auth';
+import NextAuth, { CredentialsSignin, type NextAuthConfig } from 'next-auth';
+import Credentials from 'next-auth/providers/credentials';
+import Google from 'next-auth/providers/google';
+import { randomDisplayName, randomUsername } from './names';
+import { authSecret, emailEnabled, googleEnabled } from './env';
+import { passwordMatches } from './password';
+import { clientIp, withinLimit } from './rate-limit';
+import { cookieNames, secureCookies } from './auth-cookies';
+import { isUniqueViolation, prisma } from './prisma';
 
-// Log environment info for debugging
-if (process.env.NODE_ENV === 'production') {
-  console.log('🔐 Auth Config - Production Mode');
-  console.log('NEXTAUTH_URL:', process.env.NEXTAUTH_URL || 'Not set');
-  console.log('VERCEL_URL:', process.env.VERCEL_URL || 'Not set');
-  console.log('NEXTAUTH_SECRET:', process.env.NEXTAUTH_SECRET ? 'Set ✓' : 'Missing ✗');
-  console.log('GOOGLE_CLIENT_ID:', process.env.GOOGLE_CLIENT_ID ? 'Set ✓' : 'Missing ✗');
+class SignInError extends CredentialsSignin {
+  constructor(code: 'credentials' | 'unverified' | 'suspended' | 'rate_limited') {
+    super();
+    this.code = code;
+  }
 }
 
-export const authConfig: NextAuthConfig = {
+async function signInWithPassword(credentials: Partial<Record<string, unknown>>, request: Request) {
+  const identifier = String(credentials.email ?? '').trim().toLowerCase();
+  const password = String(credentials.password ?? '');
+  if (!identifier || !password) throw new SignInError('credentials');
+
+  const ip = clientIp(request.headers);
+  const allowed = await Promise.all([
+    withinLimit('login:account-ip', `${identifier}|${ip}`),
+    withinLimit('login:account', identifier),
+    withinLimit('login:ip', ip),
+  ]);
+  if (allowed.includes(false)) throw new SignInError('rate_limited');
+
+  // Accounts from before version 2 could also sign in with a username
+  const user = await prisma.user.findFirst({
+    where: { isAI: false, OR: [{ email: identifier }, { username: identifier }] },
+    omit: { password: false },
+  });
+  if (!(await passwordMatches(password, user?.password)) || !user) throw new SignInError('credentials');
+  if (user.suspendedAt) throw new SignInError('suspended');
+  if (!user.emailVerified && emailEnabled()) throw new SignInError('unverified');
+  return { id: user.id, sessionVersion: user.sessionVersion };
+}
+
+/**
+ * Finds or creates the account for a Google sign-in. Nothing from the Google profile except the email
+ * address is kept: no name, no photo.
+ */
+async function accountForGoogle(email: string) {
+  const existing = await prisma.user.findUnique({ where: { email }, omit: { password: false } });
+  if (existing) {
+    if (existing.isAI || existing.suspendedAt) return null;
+    if (!existing.emailVerified) {
+      // Whoever set this password never proved they own the address, and Google just proved who does
+      await prisma.user.update({
+        where: { id: existing.id },
+        data: { emailVerified: true, password: null, sessionVersion: { increment: 1 } },
+      });
+    }
+    return existing;
+  }
+  const displayName = randomDisplayName();
+  try {
+    return await prisma.user.create({
+      data: {
+        email,
+        emailVerified: true,
+        username: randomUsername(),
+        displayName,
+        fullName: displayName,
+        availabilityHours: { start: '08:00', end: '22:00' },
+      },
+    });
+  } catch (error) {
+    if (isUniqueViolation(error)) return prisma.user.findUnique({ where: { email } });
+    throw error;
+  }
+}
+
+const names = cookieNames();
+const cookie = { httpOnly: true, sameSite: 'lax' as const, path: '/', secure: secureCookies() };
+
+export const authConfig = {
+  secret: authSecret(),
+  trustHost: true,
   basePath: '/api/auth',
+  session: { strategy: 'jwt', maxAge: 30 * 24 * 60 * 60 },
+  pages: { signIn: '/login', error: '/login', signOut: '/login' },
+  useSecureCookies: secureCookies(),
+  cookies: {
+    sessionToken: { name: names.session, options: cookie },
+    callbackUrl: { name: names.callback, options: cookie },
+    csrfToken: { name: names.csrf, options: cookie },
+  },
   providers: [
-    CredentialsProvider({
-      name: 'Credentials',
-      credentials: {
-        email: { label: 'Email', type: 'email' },
-        password: { label: 'Password', type: 'password' },
-      },
-      async authorize(credentials): Promise<any> {
-        try {
-          // Support both email and username for backward compatibility
-          const creds = credentials as { email?: string; username?: string; password?: string };
-          const emailOrUsername = creds?.email || creds?.username;
-          if (!emailOrUsername || !creds?.password) {
-            return null;
-          }
-
-          const identifier = String(emailOrUsername).toLowerCase().trim();
-          const password = String(creds.password).trim();
-
-          // Retry database query with exponential backoff
-          let user = null;
-          let retries = 3;
-          let delay = 500;
-
-          while (retries > 0 && !user) {
-            try {
-              // Try email first, then username for backward compatibility
-              user = await prisma.user.findFirst({
-                where: {
-                  OR: [
-                    { email: identifier },
-                    { username: identifier },
-                  ],
-                },
-              });
-              break;
-            } catch (error: any) {
-              retries--;
-              if (retries > 0 && (error?.code === 'P1001' || error?.message?.includes('connect'))) {
-                console.log(`Database connection error, retrying... (${retries} left)`);
-                await new Promise((resolve) => setTimeout(resolve, delay));
-                delay *= 2;
-              } else {
-                console.error('Auth database error:', error);
-                return null;
-              }
-            }
-          }
-
-          if (!user || !user.password) {
-            console.log(`User not found or no password: ${identifier}`);
-            return null;
-          }
-
-          // Check if email is verified
-          if (!user.emailVerified) {
-            console.log(`Email not verified for user: ${identifier}`);
-            throw new Error('EMAIL_NOT_VERIFIED');
-          }
-
-          const isPasswordValid = await bcrypt.compare(
-            password,
-            String(user.password)
-          );
-
-          if (!isPasswordValid) {
-            console.log(`Invalid password for user: ${identifier}`);
-            return null;
-          }
-
-          console.log(`✅ User authenticated successfully: ${identifier}`);
-
-          return {
-            id: user.id,
-            email: user.email,
-            name: user.fullName,
-            image: user.avatarUrl,
-            username: user.username,
-            onboardingComplete: user.onboardingComplete,
-            timezone: user.timezone,
-          };
-        } catch (error: any) {
-          console.error('Auth error:', error);
-          
-          // Don't expose database errors to client
-          if (error?.code === 'P1001') {
-            console.error('Database connection failed during authentication');
-          }
-          
-          return null;
-        }
-      },
+    Credentials({
+      credentials: { email: {}, password: { type: 'password' } },
+      authorize: signInWithPassword,
     }),
-    GoogleProvider({
-      clientId: process.env.GOOGLE_CLIENT_ID as string,
-      clientSecret: process.env.GOOGLE_CLIENT_SECRET as string,
-      authorization: {
-        params: {
-          prompt: "select_account",
-          access_type: "offline",
-          response_type: "code"
-        }
-      },
-      allowDangerousEmailAccountLinking: true,
-    }),
+    ...(googleEnabled()
+      ? [
+          Google({
+            clientId: process.env.GOOGLE_CLIENT_ID,
+            clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+            authorization: { params: { prompt: 'select_account', scope: 'openid email' } },
+          }),
+        ]
+      : []),
   ],
   callbacks: {
-    async signIn({ user, account, profile }) {
-      console.log('🔐 SignIn callback triggered');
-      console.log('Provider:', account?.provider);
-      console.log('User email:', user.email);
-      
-      // Handle Google OAuth sign-in
-      if (account?.provider === 'google') {
-        try {
-          console.log('Processing Google OAuth login for:', user.email);
-          
-          let existingUser = await prisma.user.findUnique({
-            where: { email: user.email! },
-          });
-
-          if (!existingUser) {
-            console.log('✨ Creating new user from Google OAuth:', user.email);
-            // Generate anonymous display name for Google OAuth users
-            const existingUsers = await prisma.user.findMany({
-              select: { displayName: true, username: true },
-              where: { displayName: { not: null } },
-            });
-            const existingNames = existingUsers
-              .map((u) => u.displayName)
-              .filter((n): n is string => n !== null);
-            const existingUsernames = existingUsers
-              .map((u) => u.username)
-              .filter((n): n is string => n !== null);
-            
-            const { generateAnonymousName } = await import('@/lib/openrouter');
-            const displayName = await generateAnonymousName(existingNames);
-            const baseUsername = displayName.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, '');
-            
-            // Ensure username is unique
-            let username = baseUsername;
-            let counter = 1;
-            while (existingUsernames.includes(username)) {
-              username = `${baseUsername}_${counter}`;
-              counter++;
-            }
-            
-            existingUser = await prisma.user.create({
-              data: {
-                email: user.email!,
-                username,
-                fullName: user.name || displayName,
-                displayName,
-                avatarUrl: user.image,
-                timezone: 'UTC',
-                availabilityHours: { start: '09:00', end: '22:00' },
-                onboardingComplete: false,
-                emailVerified: true, // Auto-verify Google OAuth users
-              } as any,
-            });
-            console.log('✅ New user created successfully:', existingUser.email);
-          } else {
-            console.log('✅ Existing user found for Google OAuth:', existingUser.email);
-            // Update avatar if it changed
-            if (user.image && existingUser.avatarUrl !== user.image) {
-              await prisma.user.update({
-                where: { id: existingUser.id },
-                data: { avatarUrl: user.image },
-              });
-              console.log('Avatar updated for user:', existingUser.email);
-            }
-          }
-          console.log('✅ Google OAuth signIn callback completed successfully');
-        } catch (error) {
-          console.error('❌ Error in Google OAuth signIn callback:', error);
-          return false;
-        }
-      }
-      
-      console.log('✅ SignIn callback returning true');
-      return true;
+    async signIn({ account, profile }) {
+      if (account?.provider !== 'google') return true;
+      if (!profile?.email || profile.email_verified !== true) return false;
+      const existing = await prisma.user.findUnique({ where: { email: profile.email.toLowerCase() } });
+      if (!existing && process.env.DISABLE_SIGNUPS === 'true') return '/login?error=signups_closed';
+      return (await accountForGoogle(profile.email.toLowerCase())) ? true : '/login?error=suspended';
     },
-    async jwt({ token, user, trigger, session, account }) {
-      // Initial sign in
+    async jwt({ token, user, account, profile }) {
+      // Only ever filled in from the database, at sign-in. Session updates sent by a browser are ignored.
+      if (account?.provider === 'google' && profile?.email) {
+        const member = await prisma.user.findUnique({ where: { email: profile.email.toLowerCase() } });
+        return member ? { sub: member.id, id: member.id, sessionVersion: member.sessionVersion } : null;
+      }
       if (user) {
-        try {
-          const dbUser = await prisma.user.findUnique({
-            where: { email: user.email! },
-          });
-
-          if (dbUser) {
-            token.id = dbUser.id;
-            token.username = dbUser.username;
-            token.onboardingComplete = dbUser.onboardingComplete;
-            token.podId = dbUser.podId;
-            token.avatarUrl = dbUser.avatarUrl;
-            token.timezone = dbUser.timezone;
-            console.log('JWT token populated for user:', dbUser.email);
-          }
-        } catch (error) {
-          console.error('Error fetching user in jwt callback:', error);
-        }
+        return { sub: user.id, id: user.id, sessionVersion: (user as { sessionVersion?: number }).sessionVersion ?? 0 };
       }
-
-      // When session is updated (e.g., after profile update), fetch latest user data
-      if (trigger === 'update') {
-        try {
-          if (session?.user?.email) {
-            const dbUser = await prisma.user.findUnique({
-              where: { email: session.user.email },
-            });
-            
-            if (dbUser) {
-              token.onboardingComplete = dbUser.onboardingComplete;
-              token.podId = dbUser.podId;
-              token.avatarUrl = dbUser.avatarUrl;
-              token.username = dbUser.username;
-              token.timezone = dbUser.timezone;
-            }
-          }
-          
-          // Also accept direct session updates
-          if (session?.onboardingComplete !== undefined) {
-            token.onboardingComplete = session.onboardingComplete;
-          }
-          if (session?.podId !== undefined) {
-            token.podId = session.podId;
-          }
-          if (session?.avatarUrl !== undefined) {
-            token.avatarUrl = session.avatarUrl;
-          }
-          if (session?.timezone !== undefined) {
-            token.timezone = session.timezone;
-          }
-        } catch (error) {
-          console.error('Error updating token:', error);
-        }
-      }
-
       return token;
     },
-    async session({ session, token }) {
-      if (token && session.user) {
-        session.user.id = token.id as string;
-        session.user.username = token.username as string;
-        session.user.onboardingComplete = token.onboardingComplete as boolean;
-        session.user.podId = token.podId as string | null;
-        session.user.image = (token.avatarUrl as string) || '';
-        if (token.timezone) {
-          session.user.timezone = token.timezone as string;
-        }
-      }
-      return session;
+    session({ session, token }) {
+      return {
+        expires: session.expires,
+        user: { id: String(token.id ?? ''), sessionVersion: Number(token.sessionVersion ?? 0) },
+      } as unknown as typeof session;
     },
   },
-  pages: {
-    signIn: '/login',
-    error: '/login',
-    signOut: '/login',
-  },
-  session: {
-    strategy: 'jwt',
-    maxAge: 30 * 24 * 60 * 60, // 30 days
-  },
-  secret: process.env.NEXTAUTH_SECRET,
-  trustHost: true,
-  debug: false,
-  useSecureCookies: process.env.NODE_ENV === 'production',
-  cookies: {
-    sessionToken: {
-      name: process.env.NODE_ENV === 'production' 
-        ? '__Secure-next-auth.session-token'
-        : 'next-auth.session-token',
-      options: {
-        httpOnly: true,
-        sameSite: 'lax',
-        path: '/',
-        secure: process.env.NODE_ENV === 'production',
-        domain: process.env.NODE_ENV === 'production' ? undefined : 'localhost',
-      },
+  logger: {
+    // Wrong passwords are normal, not errors
+    error(error) {
+      if (!(error instanceof CredentialsSignin)) console.error('[auth]', error);
     },
-    callbackUrl: {
-      name: process.env.NODE_ENV === 'production'
-        ? '__Secure-next-auth.callback-url'
-        : 'next-auth.callback-url',
-      options: {
-        httpOnly: true,
-        sameSite: 'lax',
-        path: '/',
-        secure: process.env.NODE_ENV === 'production',
-      },
-    },
-    csrfToken: {
-      name: process.env.NODE_ENV === 'production'
-        ? '__Host-next-auth.csrf-token'
-        : 'next-auth.csrf-token',
-      options: {
-        httpOnly: true,
-        sameSite: 'lax',
-        path: '/',
-        secure: process.env.NODE_ENV === 'production',
-      },
-    },
+    warn() {},
   },
 } satisfies NextAuthConfig;
 
-// Create auth instance that can be used in middleware and route handlers
-export const { handlers, auth, signIn, signOut } = NextAuth(authConfig);
+export const { handlers, auth, signOut } = NextAuth(authConfig);

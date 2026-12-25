@@ -45,9 +45,14 @@ export function secretsMatch(given, expected) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+/**
+ * Both processes work these out from the same setting, so one NEXTAUTH_SECRET is enough. Set the
+ * SOCKET_ ones only if the socket server is run by someone who should not hold the app's secret.
+ */
 export function resolveSecrets(env = process.env) {
-  return {
-    tokenSecret: env.SOCKET_AUTH_SECRET || env.AUTH_SECRET || env.NEXTAUTH_SECRET || '',
-    emitSecret: env.SOCKET_EMIT_SECRET || '',
-  };
+  const tokenSecret = env.SOCKET_AUTH_SECRET || env.AUTH_SECRET || env.NEXTAUTH_SECRET || '';
+  const emitSecret =
+    env.SOCKET_EMIT_SECRET ||
+    (tokenSecret && createHmac('sha256', tokenSecret).update('podlink-socket-emit').digest('base64url'));
+  return { tokenSecret, emitSecret };
 }

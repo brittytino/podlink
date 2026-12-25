@@ -1,156 +1,154 @@
-// End-to-end tests for socket authentication: a real server, real socket.io clients, no database.
-import { test, before, after } from 'node:test';
+// The realtime server on its own: real server, real clients, no database.
+import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { io as connect } from 'socket.io-client';
 
 process.env.SOCKET_AUTH_SECRET = 'test-secret-test-secret-test-secret';
-process.env.SOCKET_EMIT_SECRET = 'emit-secret';
 process.env.NODE_ENV = 'test';
 
-const { signSocketToken, verifySocketToken } = await import('../socket-auth.mjs');
+const { resolveSecrets, signSocketToken, verifySocketToken } = await import('../socket-auth.mjs');
 const { httpServer, emitServer, io } = await import('../server.mjs');
-const SECRET = process.env.SOCKET_AUTH_SECRET;
+const { tokenSecret, emitSecret } = resolveSecrets();
 
-let port, emitPort;
+let port;
+let emitUrl;
 before(async () => {
   await new Promise((r) => httpServer.listen(0, r));
   await new Promise((r) => emitServer.listen(0, '127.0.0.1', r));
   port = httpServer.address().port;
-  emitPort = emitServer.address().port;
+  emitUrl = `http://127.0.0.1:${emitServer.address().port}/emit`;
 });
-after(() => { io.close(); emitServer.close(); });
+after(() => {
+  io.close();
+  emitServer.close();
+});
 
-const token = (claims, opts) => signSocketToken(claims, SECRET, opts);
-const alice = () => token({ sub: 'alice', username: 'alice', podId: 'pod-1' });
-const mallory = () => token({ sub: 'mallory', username: 'mallory', podId: 'pod-2' });
+const token = (claims, options) => signSocketToken(claims, tokenSecret, options);
+const alice = { sub: 'alice', name: 'Alice', podId: 'one' };
+const ben = { sub: 'ben', name: 'Ben', podId: 'one' };
+const mallory = { sub: 'mallory', name: 'Mallory', podId: 'two' };
 
-function client(auth) {
-  return connect(`http://127.0.0.1:${port}`, { auth, transports: ['websocket'], reconnection: false, forceNew: true });
-}
-const once = (s, ev, ms = 3000) =>
+const raw = (auth) =>
+  connect(`http://127.0.0.1:${port}`, { auth, transports: ['websocket'], reconnection: false, forceNew: true });
+const once = (socket, event, ms = 3000) =>
   new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error(`timed out waiting for ${ev}`)), ms);
-    s.once(ev, (v) => { clearTimeout(t); resolve(v); });
+    const timer = setTimeout(() => reject(new Error(`timed out waiting for ${event}`)), ms);
+    socket.once(event, (value) => {
+      clearTimeout(timer);
+      resolve(value);
+    });
   });
-const settle = (ms = 150) => new Promise((r) => setTimeout(r, ms));
+const pause = (ms = 150) => new Promise((r) => setTimeout(r, ms));
 
-test('connection without a token is rejected', async () => {
-  const s = client({});
-  const err = await once(s, 'connect_error');
-  assert.equal(err.message, 'unauthorized');
-  s.close();
-});
+/** Connects, waits until the server has placed it in its pod, and closes it when the test ends. */
+async function join(t, claims) {
+  const socket = raw({ token: token(claims) });
+  t.after(() => socket.close());
+  await once(socket, claims.podId ? 'presence' : 'connect');
+  return socket;
+}
+const record = (socket) => {
+  const heard = [];
+  socket.onAny((event, data) => heard.push([event, data]));
+  return heard;
+};
+const emit = (body, headers = { 'x-emit-secret': emitSecret }) =>
+  fetch(emitUrl, { method: 'POST', headers, body: typeof body === 'string' ? body : JSON.stringify(body) });
 
-test('forged, wrong-secret, expired and malformed tokens are rejected', async () => {
+test('refuses connections without a valid token', async () => {
+  const unsigned = [
+    Buffer.from('{"alg":"none"}').toString('base64url'),
+    Buffer.from('{"sub":"alice","aud":"podlink-socket","exp":9999999999}').toString('base64url'),
+    '',
+  ].join('.');
   const bad = [
-    signSocketToken({ sub: 'x', podId: 'pod-1' }, 'another-secret-another-secret-123'),
-    token({ sub: 'x', podId: 'pod-1' }, { now: Date.now() - 3_600_000 }),
+    undefined,
     'not.a.jwt',
+    unsigned,
+    signSocketToken(alice, 'another-secret-another-secret-123'),
+    token(alice, { now: Date.now() - 3_600_000 }),
   ];
-  for (const t of bad) {
-    const s = client({ token: t });
-    assert.equal((await once(s, 'connect_error')).message, 'unauthorized');
-    s.close();
+  for (const value of bad) {
+    const socket = raw({ token: value });
+    assert.equal((await once(socket, 'connect_error')).message, 'unauthorized');
+    socket.close();
   }
-  assert.notEqual(verifySocketToken(alice(), SECRET), null);
-  const header = Buffer.from('{"alg":"none"}').toString('base64url');
-  const body = Buffer.from('{"sub":"alice","aud":"podlink-socket","exp":9999999999}').toString('base64url');
-  assert.equal(verifySocketToken(`${header}.${body}.`, SECRET), null);
+  assert.equal(verifySocketToken(token(alice), tokenSecret).sub, 'alice');
 });
 
-test('a member only receives messages for their own pod', async () => {
-  const a = client({ token: alice() });
-  const m = client({ token: mallory() });
-  await Promise.all([once(a, 'connect'), once(m, 'connect')]);
-  a.emit('join-pod', {});
-  m.emit('join-pod', {});
-  await settle();
-
-  const seenByMallory = [];
-  m.on('new-message', (x) => seenByMallory.push(x));
-  const got = once(a, 'new-message');
-  a.emit('send-message', { message: { id: 'm1', messageText: 'hello pod 1', createdAt: 'now' } });
-  const msg = await got;
-  await settle();
-  assert.equal(msg.messageText, 'hello pod 1');
-  assert.equal(seenByMallory.length, 0, 'other pod must not see the message');
-  a.close();
-  m.close();
+test('delivers a pod’s events to that pod only', async (t) => {
+  const a = await join(t, alice);
+  const m = record(await join(t, mallory));
+  const heard = once(a, 'message:new');
+  assert.equal((await emit({ room: 'pod-one', event: 'message:new', data: { text: 'hi' } })).status, 200);
+  assert.deepEqual(await heard, { text: 'hi' });
+  await pause();
+  assert.deepEqual(m, []);
 });
 
-test('a client cannot join another pod by asking, or impersonate another user', async () => {
-  const a = client({ token: alice() });
-  const m = client({ token: mallory() });
-  await Promise.all([once(a, 'connect'), once(m, 'connect')]);
-  a.emit('join-pod', {});
-  await settle();
-
-  m.emit('join-pod', { podId: 'pod-1', userId: 'alice', username: 'alice' });
-  await settle();
-  const seen = [];
-  m.on('new-message', (x) => seen.push(x));
-  a.emit('send-message', { message: { id: 'm2', messageText: 'private to pod 1' } });
-  await settle();
-  assert.equal(seen.length, 0, 'mallory must not receive pod-1 traffic');
-
-  const heardByAlice = [];
-  a.on('new-message', (x) => heardByAlice.push(x));
-  m.emit('send-message', { podId: 'pod-1', userId: 'alice', username: 'alice', message: { id: 'evil', messageText: 'spoof' } });
-  await settle();
-  assert.equal(heardByAlice.filter((x) => x.id === 'evil').length, 0);
-  a.close();
-  m.close();
+test('browsers can’t send messages, alerts or anything else on their own', async (t) => {
+  const a = record(await join(t, alice));
+  const b = await join(t, ben);
+  await pause(); // Alice hears Ben arrive
+  a.length = 0;
+  for (const event of ['message:new', 'send-message', 'message:deleted', 'alert:new', 'alert-resolved', 'join-pod']) {
+    b.emit(event, { podId: 'one', userId: 'alice', message: { text: 'forged' } });
+  }
+  await pause();
+  assert.deepEqual(a, []);
 });
 
-test('sender identity comes from the token, not the payload', async () => {
-  const a = client({ token: alice() });
-  await once(a, 'connect');
-  a.emit('join-pod', {});
-  await settle();
-  const got = once(a, 'new-message');
-  a.emit('send-message', { userId: 'someone-else', username: 'someone-else', message: { id: 'm3', messageText: 'x' } });
-  const msg = await got;
-  assert.equal(msg.userId, 'alice');
-  assert.equal(msg.username, 'alice');
-  a.close();
+test('typing carries the name from the token and stays in the pod', async (t) => {
+  const a = await join(t, alice);
+  const b = await join(t, ben);
+  const m = record(await join(t, mallory));
+  const heard = once(a, 'typing');
+  b.emit('typing', { userId: 'mallory', name: 'Someone else' });
+  assert.deepEqual(await heard, { userId: 'ben', name: 'Ben' });
+  await pause();
+  assert.deepEqual(m, []);
 });
 
-test('events from a socket that has not joined its pod are ignored', async () => {
-  const a = client({ token: alice() });
-  const b = client({ token: alice() });
-  await Promise.all([once(a, 'connect'), once(b, 'connect')]);
-  b.emit('join-pod', {});
-  await settle();
-  const seen = [];
-  b.on('new-message', (x) => seen.push(x));
-  a.emit('send-message', { message: { id: 'm4', messageText: 'not joined' } });
-  await settle();
-  assert.equal(seen.length, 0);
-  a.close();
-  b.close();
+test('someone stays online until their last tab closes', async (t) => {
+  const a = await join(t, alice);
+  const first = await join(t, ben);
+  const second = await join(t, ben);
+  let latest = null;
+  a.on('presence', ({ userIds }) => (latest = userIds.sort()));
+  first.close();
+  await pause();
+  assert.deepEqual(latest, ['alice', 'ben']);
+  second.close();
+  await pause();
+  assert.deepEqual(latest, ['alice']);
 });
 
-test('/emit requires the shared secret', async () => {
-  const url = `http://127.0.0.1:${emitPort}/emit`;
-  const body = JSON.stringify({ room: 'pod-1', event: 'ping', data: { ok: 1 } });
-  assert.equal((await fetch(url, { method: 'POST', body })).status, 401);
-  assert.equal((await fetch(url, { method: 'POST', body, headers: { 'x-emit-secret': 'nope' } })).status, 401);
+test('moving someone to another pod takes effect in every open tab at once', async (t) => {
+  const tabs = [await join(t, alice), await join(t, alice)];
+  const heard = tabs.map(record);
+  await Promise.all([once(tabs[0], 'pod:changed'), emit({ sync: { userId: 'alice', podId: 'three' } })]);
+  await pause();
+  heard.forEach((h) => (h.length = 0));
+  await emit({ room: 'pod-one', event: 'message:new', data: 'old pod' });
+  await emit({ room: 'pod-three', event: 'message:new', data: 'new pod' });
+  await pause();
+  assert.deepEqual(heard, [[['message:new', 'new pod']], [['message:new', 'new pod']]]);
 
-  const a = client({ token: alice() });
-  await once(a, 'connect');
-  a.emit('join-pod', {});
-  await settle();
-  const got = once(a, 'ping');
-  const ok = await fetch(url, { method: 'POST', body, headers: { 'x-emit-secret': 'emit-secret' } });
-  assert.equal(ok.status, 200);
-  assert.deepEqual(await got, { ok: 1 });
-  a.close();
+  await emit({ sync: { userId: 'alice', podId: null } });
+  await pause();
+  heard.forEach((h) => (h.length = 0));
+  await emit({ room: 'pod-three', event: 'message:new', data: 'after leaving' });
+  await pause();
+  assert.deepEqual(heard, [[], []]);
 });
 
-test('/emit rejects malformed bodies and oversized payloads', async () => {
-  const url = `http://127.0.0.1:${emitPort}/emit`;
-  const headers = { 'x-emit-secret': 'emit-secret' };
-  assert.equal((await fetch(url, { method: 'POST', body: '{"room":1}', headers })).status, 400);
-  assert.equal((await fetch(url, { method: 'POST', body: 'nope', headers })).status, 400);
-  await assert.rejects(fetch(url, { method: 'POST', body: 'x'.repeat(200000), headers }));
+test('/emit needs the secret and a sensible body', async () => {
+  const good = { room: 'pod-one', event: 'ping', data: 1 };
+  assert.equal((await emit(good, {})).status, 401);
+  assert.equal((await emit(good, { 'x-emit-secret': 'nope' })).status, 401);
+  assert.equal((await emit(good)).status, 200);
+  assert.equal((await emit('{"room":1}')).status, 400);
+  assert.equal((await emit('nope')).status, 400);
+  assert.equal((await emit({ sync: { userId: 5 } })).status, 400);
+  await assert.rejects(emit('x'.repeat(200_000)));
 });
