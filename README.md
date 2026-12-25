@@ -12,7 +12,7 @@ Small, anonymous accountability pods with daily check-ins, live chat and help wh
 
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
-[Live site](https://podlink-chi.vercel.app) · [Run your own](docs/self-hosting.md) · [Documentation](#documentation) · [Contribute](CONTRIBUTING.md) · [Report a bug](https://github.com/brittytino/podlink-accountability-pods/issues/new/choose)
+[Run your own](docs/self-hosting.md) · [Documentation](#documentation) · [Contribute](CONTRIBUTING.md) · [Report a bug](https://github.com/brittytino/podlink-accountability-pods/issues/new/choose)
 
 </div>
 
@@ -60,7 +60,7 @@ cp .env.example .env     # then set NEXTAUTH_SECRET: openssl rand -base64 32
 docker compose up -d
 ```
 
-Open http://localhost:3000. No paid services or API keys are needed. Email, Google sign-in, notifications and AI each turn on when you add their settings. See [self-hosting](docs/self-hosting.md) for HTTPS, backups and upgrades.
+Open http://localhost:3000. No paid services or API keys are needed. Email, Google sign-in, notifications and AI each turn on when you add their settings. See [self-hosting](docs/self-hosting.md) for HTTPS, backups, upgrades and [deploying to Vercel](docs/self-hosting.md#vercel).
 
 From source, with Node.js 22 and PostgreSQL:
 

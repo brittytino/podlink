@@ -65,11 +65,21 @@ Everything is in [`.env.example`](../.env.example). Without its settings a featu
 - **Closed servers.** `DISABLE_SIGNUPS=true` stops new accounts.
 - **reCAPTCHA.** Set `NEXT_PUBLIC_RECAPTCHA_SITE_KEY` before building, because it becomes part of the build.
 
-## Vercel, or the app and live chat on different hosts
+## Vercel
 
-The app runs on Vercel with any PostgreSQL. Run `npm run db:migrate` against the database first. Set up Cloudinary, because Vercel keeps no files.
+`vercel.json` is ready to use.
 
-Vercel can't host the live chat server. Without one, chat still works and checks for new messages every few seconds. To have it live, run `node server.mjs` on a host that stays on, with:
+1. Create an empty PostgreSQL database. Use its direct address, not a pooled one, because the build also updates the database.
+2. Import the repository as a new Vercel project.
+3. Add these for **Production**, then deploy: `DATABASE_URL`, `NEXTAUTH_SECRET`, `CRON_SECRET`, `NEXTAUTH_URL` (the final address) and the three `CLOUDINARY_` settings, because Vercel keeps no files.
+
+Each production build runs the migrations. Preview builds don't, so give them their own database or turn them off. For a database from version 0.x, follow [the upgrade steps](#from-version-0x) first; until then the build stops without changing it.
+
+Vercel can't host the live chat server. Without one, chat still works and checks for new messages every few seconds.
+
+## Live chat on a different host
+
+Run `node server.mjs` on a host that stays on, with:
 
 | On both | |
 | --- | --- |
@@ -86,7 +96,9 @@ Vercel can't host the live chat server. Without one, chat still works and checks
 | `SOCKET_PUBLIC_URL` | The chat server's public address |
 | `SOCKET_EMIT_URL` | Where the app reaches `/emit` on it, over HTTPS |
 
-`vercel.json` runs the hourly job once a day, which is all the free plan allows. For reminders at the right hour, call it hourly from any scheduler:
+## Hourly jobs
+
+`npm start` and Docker run these for you. On Vercel, `vercel.json` runs them once a day, which is all the free plan allows. For reminders at the right hour, call it hourly from any scheduler:
 
 ```bash
 curl -H "Authorization: Bearer $CRON_SECRET" https://your-address/api/cron/hourly
