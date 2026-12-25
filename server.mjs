@@ -1,209 +1,149 @@
-import { createServer } from 'http';
-import { Server } from 'socket.io';
-import { createServer as createHttpServer } from 'http';
+// The realtime server. It relays, and decides nothing: every message, reaction and alert is checked
+// and saved by the Next.js API first, then sent here through /emit. Browsers can only listen, say that
+// they are typing, and be seen as online.
+import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
-import { verifySocketToken, secretsMatch, resolveSecrets } from './socket-auth.mjs';
+import { Server } from 'socket.io';
+import { resolveSecrets, secretsMatch, verifySocketToken } from './socket-auth.mjs';
 
-const httpServer = createServer();
-
-// Enhanced CORS configuration for mobile devices
-// Allow all origins in development, specific origins in production
-const allowedOrigins = process.env.NODE_ENV === 'production'
-  ? [
-      process.env.NEXTAUTH_URL || 'https://podlink-chi.vercel.app',
-      process.env.NEXT_PUBLIC_SOCKET_URL || 'https://podlink-chi.vercel.app',
-    ].filter(Boolean)
-  : [
-      'http://localhost:3000',
-      'http://127.0.0.1:3000',
-      'http://192.168.0.0/16', // Allow local network for mobile testing
-      'http://10.0.0.0/8',
-      /^https?:\/\/.*\.vercel\.app$/, // Vercel preview URLs
-    ];
-
-const io = new Server(httpServer, {
-  cors: {
-    origin: (origin, callback) => {
-      // Allow requests with no origin (mobile apps, Postman, etc.)
-      if (!origin) {
-        return callback(null, true);
-      }
-      
-      // Check if origin matches allowed origins
-      const isAllowed = allowedOrigins.some((allowedOrigin) => {
-        if (typeof allowedOrigin === 'string') {
-          return origin === allowedOrigin || origin.startsWith(allowedOrigin);
-        }
-        if (allowedOrigin instanceof RegExp) {
-          return allowedOrigin.test(origin);
-        }
-        return false;
-      });
-      
-      if (isAllowed) {
-        callback(null, true);
-      } else {
-        // In development, log but allow
-        if (process.env.NODE_ENV !== 'production') {
-          console.log(`⚠️  Allowing origin (dev): ${origin}`);
-          callback(null, true);
-        } else {
-          console.log(`❌ Blocked origin: ${origin}`);
-          callback(new Error('Not allowed by CORS'));
-        }
-      }
-    },
-    methods: ['GET', 'POST'],
-    credentials: true,
-  },
-  // Enable polling for mobile devices with poor WebSocket support
-  transports: ['websocket', 'polling'],
-  // Connection timeout
-  pingTimeout: 60000,
-  pingInterval: 25000,
-});
-
-const onlineUsers = new Map();
-
-const { tokenSecret, emitSecret } = resolveSecrets();
 const isProduction = process.env.NODE_ENV === 'production';
+const { tokenSecret, emitSecret } = resolveSecrets();
 if (!tokenSecret) {
-  if (isProduction) {
-    console.error('SOCKET_AUTH_SECRET (or AUTH_SECRET / NEXTAUTH_SECRET) must be set. Refusing to start without socket authentication.');
-    process.exit(1);
-  }
-  console.warn('No socket auth secret configured: every connection will be rejected. Set SOCKET_AUTH_SECRET or NEXTAUTH_SECRET.');
+  console.error('Set NEXTAUTH_SECRET (or SOCKET_AUTH_SECRET) so the realtime server can check who is connecting.');
+  if (isProduction) process.exit(1);
 }
 
-// Reject any connection that does not carry a valid token minted by the app for a logged-in member.
+const originOf = (url) => {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+};
+const allowedOrigins = [process.env.NEXTAUTH_URL, ...(process.env.SOCKET_ALLOWED_ORIGINS ?? '').split(',')]
+  .map((url) => originOf(url?.trim()))
+  .filter(Boolean);
+
+const httpServer = createServer((req, res) => {
+  const healthy = req.url === '/healthz';
+  res.writeHead(healthy ? 200 : 404, { 'Content-Type': 'text/plain' });
+  res.end(healthy ? 'ok' : 'Not found');
+});
+
+const io = new Server(httpServer, {
+  // Access is decided by the token, not the origin. This only tells browsers what to allow.
+  cors: { origin: isProduction ? allowedOrigins : true },
+  serveClient: false,
+  maxHttpBufferSize: 10_000,
+});
+
+const podRoom = (podId) => `pod-${podId}`;
+const userRoom = (userId) => `user-${userId}`;
+
 io.use((socket, next) => {
   const claims = verifySocketToken(socket.handshake.auth?.token, tokenSecret);
   if (!claims) return next(new Error('unauthorized'));
-  socket.data.user = { id: claims.sub, username: claims.username || 'member', podId: claims.podId || null };
+  socket.data = { userId: claims.sub, name: String(claims.name ?? 'Member').slice(0, 80), podId: claims.podId ?? null };
   next();
 });
 
-const str = (v, max = 200) => (typeof v === 'string' ? v.slice(0, max) : undefined);
+/** Everyone in a pod with at least one open tab. */
+async function online(podId) {
+  const sockets = await io.in(podRoom(podId)).fetchSockets();
+  return [...new Set(sockets.map((s) => s.data.userId))];
+}
 
-io.on('connection', (socket) => {
-  const { id: userId, username, podId } = socket.data.user;
-  const inPod = () => podId && socket.rooms.has(podId);
+async function announce(podId) {
+  io.to(podRoom(podId)).emit('presence', { userIds: await online(podId) });
+}
 
-  // Members are only ever placed in rooms they own. Any userId / podId the client sends is ignored.
-  socket.join(`user-${userId}`);
+io.on('connection', async (socket) => {
+  const { userId, podId } = socket.data;
+  socket.join(userRoom(userId));
+  if (podId) {
+    socket.join(podRoom(podId));
+    await announce(podId);
+  }
 
-  socket.on('join-user-room', () => socket.join(`user-${userId}`));
-
-  socket.on('join-pod', () => {
-    if (!podId) return socket.emit('socket-error', { code: 'no-pod' });
-    socket.join(podId);
-    onlineUsers.set(userId, { socketId: socket.id, podId, username });
-
-    const podOnlineUsers = Array.from(onlineUsers.entries())
-      .filter(([, data]) => data.podId === podId)
-      .map(([id]) => id);
-
-    socket.emit('online-users', { userIds: podOnlineUsers });
-    socket.to(podId).emit('user-online', { userId, username });
-  });
-
-  socket.on('send-message', ({ message, displayName, avatarUrl } = {}) => {
-    if (!inPod() || !message || typeof message !== 'object') return;
-    io.to(podId).emit('new-message', {
-      id: message.id,
-      messageText: str(message.messageText, 5000),
-      userId,
-      username,
-      displayName: str(displayName, 80) || username,
-      avatarUrl: str(avatarUrl, 500),
-      createdAt: message.createdAt,
-      isCrisisResponse: Boolean(message.isCrisisResponse),
-    });
-  });
-
-  socket.on('crisis-alert', ({ alert } = {}) => {
-    if (!inPod() || !alert || typeof alert !== 'object') return;
-    socket.to(podId).emit('crisis-alert-received', {
-      alertId: alert.id,
-      userId,
-      username,
-      message: str(alert.message, 2000),
-      createdAt: alert.createdAt,
-    });
-  });
-
+  let lastTyping = 0;
   socket.on('typing', () => {
-    if (inPod()) socket.to(podId).emit('user-typing', { username });
-  });
-
-  socket.on('stop-typing', () => {
-    if (inPod()) socket.to(podId).emit('user-stop-typing');
-  });
-
-  socket.on('alert-resolved', ({ alertId } = {}) => {
-    if (inPod()) io.to(podId).emit('alert-resolved', { alertId });
-  });
-
-  socket.on('message-reaction', ({ messageId, reactions } = {}) => {
-    if (inPod()) io.to(podId).emit('message-reaction', { messageId, reactions });
-  });
-
-  socket.on('message-deleted', ({ messageId } = {}) => {
-    if (inPod()) io.to(podId).emit('message-deleted', { messageId });
+    const now = Date.now();
+    if (!socket.data.podId || now - lastTyping < 1000) return;
+    lastTyping = now;
+    socket.to(podRoom(socket.data.podId)).emit('typing', { userId, name: socket.data.name });
   });
 
   socket.on('disconnect', () => {
-    const entry = onlineUsers.get(userId);
-    if (entry && entry.socketId === socket.id) {
-      onlineUsers.delete(userId);
-      io.to(entry.podId).emit('user-offline', { userId, username });
-    }
+    if (socket.data.podId) announce(socket.data.podId).catch(() => {});
   });
 });
 
-// Internal endpoint the Next.js API routes use to broadcast. Requires a shared secret and listens on
-// localhost by default, so it is not reachable from the internet.
+/** Moves every open tab of a member to the pod they are in now, and out of the one they left. */
+async function syncMember({ userId, podId }) {
+  if (typeof userId !== 'string' || !(podId === null || typeof podId === 'string')) throw new Error('bad shape');
+  const left = new Set();
+  for (const socket of io.sockets.sockets.values()) {
+    if (socket.data.userId !== userId || socket.data.podId === podId) continue;
+    if (socket.data.podId) {
+      left.add(socket.data.podId);
+      socket.leave(podRoom(socket.data.podId));
+    }
+    socket.data.podId = podId;
+    if (podId) socket.join(podRoom(podId));
+    socket.emit('pod:changed', {});
+  }
+  await Promise.all([...left, ...(podId ? [podId] : [])].map(announce));
+}
+
+// Where the API sends events. It listens on localhost and needs a secret derived from NEXTAUTH_SECRET.
 const MAX_EMIT_BODY = 64 * 1024;
-const emitServer = createHttpServer((req, res) => {
+
+const emitServer = createServer((req, res) => {
   const reply = (code, body) => {
     res.writeHead(code, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(body));
   };
   if (req.method !== 'POST' || req.url !== '/emit') return reply(404, { error: 'Not found' });
-  if (!emitSecret) {
-    if (isProduction) return reply(503, { error: 'Emit endpoint disabled: SOCKET_EMIT_SECRET is not set' });
-  } else if (!secretsMatch(req.headers['x-emit-secret'], emitSecret)) {
-    return reply(401, { error: 'Unauthorized' });
-  }
-  let body = '';
-  let tooLarge = false;
+  if (!secretsMatch(req.headers['x-emit-secret'], emitSecret)) return reply(401, { error: 'Unauthorized' });
+
+  const chunks = [];
+  let size = 0;
   req.on('data', (chunk) => {
-    body += chunk;
-    if (body.length > MAX_EMIT_BODY) {
-      tooLarge = true;
-      req.destroy();
-    }
+    size += chunk.length;
+    if (size > MAX_EMIT_BODY) req.destroy();
+    else chunks.push(chunk);
   });
-  req.on('end', () => {
-    if (tooLarge) return;
+  req.on('end', async () => {
     try {
-      const { room, event, data } = JSON.parse(body);
-      if (typeof room !== 'string' || typeof event !== 'string' || !room || !event) throw new Error('bad shape');
-      io.to(room).emit(event, data);
-      reply(200, { success: true });
+      const body = JSON.parse(Buffer.concat(chunks).toString());
+      if (body.sync) {
+        await syncMember(body.sync);
+      } else {
+        const { room, event, data } = body;
+        if (typeof room !== 'string' || typeof event !== 'string' || !room || !event) throw new Error('bad shape');
+        io.to(room).emit(event, data);
+      }
+      reply(200, { ok: true });
     } catch {
       reply(400, { error: 'Invalid request' });
     }
   });
 });
 
-const PORT = process.env.SOCKET_PORT || 3001;
-const EMIT_PORT = process.env.SOCKET_EMIT_PORT || 3002;
-const EMIT_HOST = process.env.SOCKET_EMIT_HOST || '127.0.0.1';
-
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  httpServer.listen(PORT, () => console.log(`Socket.io server running on port ${PORT}`));
-  emitServer.listen(EMIT_PORT, EMIT_HOST, () => console.log(`Socket emit server on ${EMIT_HOST}:${EMIT_PORT}`));
+  const port = Number(process.env.SOCKET_PORT) || 3001;
+  const emitPort = Number(process.env.SOCKET_EMIT_PORT) || 3002;
+  const emitHost = process.env.SOCKET_EMIT_HOST || '127.0.0.1';
+  httpServer.listen(port, () => console.log(`Realtime server on port ${port}`));
+  emitServer.listen(emitPort, emitHost, () => console.log(`Accepting events on ${emitHost}:${emitPort}`));
+
+  const stop = () => {
+    io.close();
+    emitServer.close();
+    setTimeout(() => process.exit(0), 1000).unref();
+  };
+  process.on('SIGTERM', stop);
+  process.on('SIGINT', stop);
 }
 
-export { io, httpServer, emitServer };
+export { emitServer, httpServer, io };

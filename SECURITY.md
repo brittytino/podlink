@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-PodLink is currently in early development. We aim to keep `main` secure and up to date. Please use the latest commit on `main` for the most secure experience.
+We aim to keep `main` secure and up to date. Please use the latest commit on `main` for the most secure experience.
 
 ## Reporting a Vulnerability
 
@@ -24,7 +24,7 @@ PodLink is currently in early development. We aim to keep `main` secure and up t
 ## Security Best Practices (for contributors)
 
 - Do not commit secrets or production credentials. Use environment variables.
-- Run `npm run lint` and `npm run build` before submitting PRs to catch obvious issues.
+- Run `npm run check` and `npm run build` before submitting PRs to catch obvious issues.
 - Avoid introducing dependencies without reviewing their security posture and license.
 - Prefer parameterized queries through Prisma; avoid raw SQL unless necessary.
 - Validate and sanitize user input on both client and server.

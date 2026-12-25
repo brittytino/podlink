@@ -17,8 +17,9 @@ If applicable, add before/after screenshots or short clips.
 
 ## Testing
 Describe how you tested your changes.
-- [ ] `npm run lint`
-- [ ] `npm run build`
+- [ ] `npm run check`
+- [ ] `npm run build && npm run test:integration` (server changes)
+- [ ] `npm run test:e2e` (interface changes)
 - [ ] Manual testing in browser
 - [ ] Other (describe)
 

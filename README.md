@@ -1,185 +1,103 @@
 <div align="center">
 
-# PodLink - Mental Health & Accountability Platform
+<img src="public/icons/icon-192.png" width="88" alt="" />
 
-[![Next.js](https://img.shields.io/badge/Next.js-16-black?style=for-the-badge&logo=next.js&logoColor=white)](https://nextjs.org/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5-blue?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Prisma](https://img.shields.io/badge/Prisma-6.18-2D3748?style=for-the-badge&logo=prisma&logoColor=white)](https://www.prisma.io/)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Neon-336791?style=for-the-badge&logo=postgresql&logoColor=white)](https://neon.tech/)
-[![Socket.IO](https://img.shields.io/badge/Socket.IO-4.8-010101?style=for-the-badge&logo=socket.io&logoColor=white)](https://socket.io/)
-[![Tailwind CSS](https://img.shields.io/badge/Tailwind-3.4-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)](https://tailwindcss.com/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg?style=for-the-badge)](LICENSE)
+# PodLink
 
-**Connect. Support. Grow together.** Small accountability pods with real-time chat, streaks, crisis tools, and AI guidance.
+**Change a habit with a few people beside you.**
+Small, anonymous accountability pods with daily check-ins, live chat and help when it gets hard.
+
+[![CI](https://github.com/brittytino/podlink-accountability-pods/actions/workflows/ci.yml/badge.svg)](https://github.com/brittytino/podlink-accountability-pods/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
+[![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
+
+[Live site](https://podlink-chi.vercel.app) · [Run your own](docs/self-hosting.md) · [Documentation](#documentation) · [Contribute](CONTRIBUTING.md) · [Report a bug](https://github.com/brittytino/podlink-accountability-pods/issues/new/choose)
 
 </div>
 
----
+![The PodLink home page](docs/images/home.png)
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the system map, design decisions and known security gaps.
+Habit apps are good at counting days. They're less good at the evening when counting isn't enough. PodLink puts up to five people with a similar goal in that evening with you.
+
+## What you get
+
+- **Pods.** Get matched by goal and waking hours, or start a private pod for friends, family or a class with an invite link.
+- **One honest check-in a day.** On track or slipped, with a private mood and note. Days follow your own time zone, and you can restore three missed days a month.
+- **Live chat.** Pictures, reactions and typing, with reporting, blocking and a moderation queue.
+- **Ask for support.** One button tells your whole pod. Your own toolkit and a breathing exercise are there too.
+- **Crisis lines for many countries.** No account needed, and they still open without a connection.
+- **Real privacy.** Made-up names, no ads, no trackers. Download or delete everything yourself.
+- **For everyone.** Keyboard and screen reader friendly, light and dark, installable on a phone.
+- **Optional AI companion.** Always labelled as AI. Works with any OpenAI-compatible service, including a local one. Off unless you set it up.
+
+## Screenshots
+
+The names and messages are made-up demo data.
+
+| Check in once a day | Talk with your pod |
+| --- | --- |
+| ![Today page with a check-in form and a ring showing who has checked in](docs/images/today.png) | ![Pod chat beside the list of members](docs/images/pod.png) |
+| **See your progress** | **Keep what helps close by** |
+| ![Progress page with streaks and a calendar of days](docs/images/progress.png) | ![Toolkit page with a breathing exercise and saved ideas](docs/images/toolkit.png) |
+| **Find a crisis line, no account needed** | **Dark theme** |
+| ![Crisis lines page](docs/images/crisis.png) | ![Pod chat in the dark theme](docs/images/pod-dark.png) |
 
 <p align="center">
-  <img src="docs/images/podlink-home.png" alt="PodLink landing page" width="860" />
-  <br /><sub>PodLink landing page</sub>
+  <img src="docs/images/today-phone.png" width="250" alt="Today page on a phone" />
+  <img src="docs/images/pod-phone.png" width="250" alt="Pod chat on a phone" />
+  <img src="docs/images/crisis-phone.png" width="250" alt="Crisis lines on a phone" />
 </p>
 
-## Table of Contents
-- [Overview](#overview)
-- [Features](#features)
-- [Architecture](#architecture)
-- [Project Structure](#project-structure)
-- [Getting Started](#getting-started)
-- [Environment Variables](#environment-variables)
-- [Scripts](#scripts)
-- [Database](#database)
-- [Deployment](#deployment)
-- [Ownership & Attribution](#ownership--attribution)
-- [Contributing](#contributing)
-- [Security](#security)
-- [License](#license)
+## Run it
 
-## Overview
-
-PodLink connects people in small pods (4-6 members) to pursue personal growth goals with structured check-ins, real-time collaboration, and supportive interventions. AI is used for pod matching, safety checks, and supportive messaging while keeping user identity private.
-
-## Features
-
-- Authentication & Identity: Email/password (bcrypt), Google OAuth, NextAuth.js JWT sessions, email verification, protected routes, rate limits, reCAPTCHA v2.
-- Pods & Matching: AI-powered matching on goal type, category, timezone, and availability; AI-generated pod names; demo pods auto-filled by bots.
-- Chat & Real-Time: Socket.IO messaging with presence, typing indicators, read receipts, reactions, image uploads (Cloudinary), connection status, separators, auto-scroll.
-- Streaks & Gamification: Daily check-ins, longest/current streaks, restoration (up to 3 missed days restored per calendar month), calendars, pod/global leaderboards, badges.
-- Crisis Toolkit: One-click alerts to pods, AI companion responses, coping strategies, hotline directory, alert resolution tracking.
-- Content Safety: AI moderation (OpenRouter) plus keyword patterns; blocks unsafe content before send; auto-deletes after multiple reports.
-- AI Integrations: OpenRouter primary (multiple models) with optional Gemini fallback; generates names, pod names, supportive responses, and moderation decisions.
-
-## Architecture
-
-- Frontend: Next.js 16 (App Router, React Server Components), TypeScript, Tailwind, shadcn/ui, Radix primitives.
-- Backend: Next.js API routes on Node.js 20, Prisma ORM, PostgreSQL/Neon, NextAuth.js.
-- Real-Time: Socket.IO server (ports 3001/3002) for chat, presence, reactions, alerts.
-- Infra/Services: Cloudinary for media, OpenRouter/Gemini for AI, reCAPTCHA for abuse protection, Vercel Cron for streak resets.
-
-## Project Structure
-
-```
-podlink/
-├── prisma/            # Prisma schema, migrations, seed
-├── public/            # Static assets
-├── scripts/           # Maintenance utilities
-├── src/
-│   ├── app/           # Next.js routes (auth, public, protected, api)
-│   ├── components/    # UI components (auth, dashboard, pod, toolkit, ui)
-│   ├── hooks/         # React hooks
-│   ├── lib/           # Auth, prisma client, sockets, AI, helpers
-│   └── types/         # TypeScript types
-└── docs/              # Additional developer docs
-```
-
-## Getting Started
-
-### Prerequisites
-- Node.js 20+ and npm 9+
-- PostgreSQL (or Neon free tier)
-- Cloudinary account
-- OpenRouter API key (primary AI)
-- Optional: Google OAuth credentials, Gemini API key (fallback), reCAPTCHA v2 keys
-
-### Quickstart
+With Docker:
 
 ```bash
 git clone https://github.com/brittytino/podlink-accountability-pods.git
-cd podlink
-npm install
-cp .env.example .env
-
-# Configure environment variables
-npx prisma db push
-npm run db:seed   # optional demo data
-
-npm run dev
-# Next.js: http://localhost:3000
-# Socket server: http://localhost:3001
+cd podlink-accountability-pods
+cp .env.example .env     # then set NEXTAUTH_SECRET: openssl rand -base64 32
+docker compose up -d
 ```
 
-## Environment Variables
+Open http://localhost:3000. No paid services or API keys are needed. Email, Google sign-in, notifications and AI each turn on when you add their settings. See [self-hosting](docs/self-hosting.md) for HTTPS, backups and upgrades.
 
-Create `.env` (or `.env.local`). Key entries:
-- Database: `DATABASE_URL`, `DIRECT_URL`
-- Auth: `NEXTAUTH_URL`, `NEXTAUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`
-- AI: `OPENROUTER_API`, optional `GEMINI_API_KEY`
-- Media: `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `CLOUDINARY_URL`
-- Socket security: `SOCKET_AUTH_SECRET` (falls back to `NEXTAUTH_SECRET`; the socket server refuses to start in production without one), `SOCKET_EMIT_SECRET` (shared by the app and socket server; the internal `/emit` endpoint is disabled in production without it), optional `SOCKET_EMIT_HOST` (default `127.0.0.1`)
-- Abuse protection: `NEXT_PUBLIC_RECAPTCHA_SITE_KEY`, `RECAPTCHA_SECRET_KEY`
-- Email (if used): SMTP credentials for Nodemailer
+From source, with Node.js 22 and PostgreSQL:
 
-See `.env.example` for the full list.
+```bash
+npm install
+npm run setup            # writes .env with fresh secrets; check DATABASE_URL in it
+npm run db:migrate
+npm run db:seed          # optional demo pods
+npm run dev
+```
 
-## Scripts
+With the demo data, sign in as `moth@demo.podlink.invalid`, password `podlink-demo`.
 
-- `npm run dev` - start Next.js and Socket.IO (concurrently)
-- `npm run build` - Prisma generate + Next.js build
-- `npm start` - production start (Next.js + Socket.IO)
-- `npm run lint` - lint the project
-- `npm run db:push` - push Prisma schema
-- `npm run db:seed` - seed demo data
-- `npm run db:studio` - open Prisma Studio
+## Documentation
 
-## Database
+| | |
+| --- | --- |
+| [Self-hosting](docs/self-hosting.md) | HTTPS, backups, upgrades and every setting |
+| [Development](docs/development.md) | Where things are, and how to run the tests |
+| [Architecture](docs/ARCHITECTURE.md) | How it fits together, why, and its known limits |
+| [Contributing](CONTRIBUTING.md) | How to help, with or without code |
+| [Code of conduct](CODE_OF_CONDUCT.md) | How we treat each other |
+| [Security policy](SECURITY.md) | How to report a problem privately |
+| [Changelog](CHANGELOG.md) | What changed |
 
-- Prisma schema: `prisma/schema.prisma`
-- Migrations: `prisma/migrations`
-- Initialize: `npx prisma db push`
-- Seed: `npm run db:seed`
-- Use `DIRECT_URL` for migrations if your provider requires a direct connection string.
+## Built with
 
-## Deployment
+Next.js, React, TypeScript, Tailwind CSS, Prisma, PostgreSQL and Socket.IO.
 
-- Web: Deploy Next.js to Vercel or any Node-compatible host.
-- Sockets: Deploy server.mjs to a long-running Node host (Railway, Fly.io, Render, etc.) and point the client env vars to it.
-- Cron: Use Vercel Cron or another scheduler for streak resets and housekeeping.
-- Configure production secrets via your hosting provider; never commit secrets.
+## Help out
 
-## Mobile App (Capacitor)
+Translations, accessibility testing and checking crisis numbers for your country matter as much as code. Start with [CONTRIBUTING.md](CONTRIBUTING.md). If PodLink is useful to you, a star helps other people find it.
 
-PodLink uses [Capacitor](https://capacitorjs.com) to package the application for Android (and iOS).
+## Please note
 
-### Setup
-
-1.  Build the web assets (optional, as we use server URL for production typically):
-    ```bash
-    npm run build
-    ```
-2.  Initialize/Update mobile platform:
-    ```bash
-    npm run mobile:sync
-    ```
-3.  Open in Android Studio:
-    ```bash
-    npm run mobile:open
-    ```
-
-### Configuration
-
-To point the mobile app to your production deployment (recommended for full functionality):
-
-1.  Open `capacitor.config.ts`.
-2.  Uncomment the `server.url` property.
-3.  Set it to your Vercel deployment URL (e.g., `https://your-app.vercel.app`).
-4.  Run `npm run mobile:sync`.
-
-## Ownership & Attribution
-
-- Created and maintained by **Tino Britty J** ([github.com/brittytino](https://github.com/brittytino)).
-- Originally built for personal use and released freely to the community; no paid editions.
-
-## Contributing
-
-We welcome contributions! Please read CONTRIBUTING.md, follow the pull request template, and use Conventional Commits.
-
-## Security
-
-See SECURITY.md for vulnerability reporting. Please report privately before public disclosure.
+PodLink is peer support. It isn't medical care or an emergency service. Chats are not end-to-end encrypted, so whoever runs a server can read its database. Report security problems [privately](SECURITY.md).
 
 ## License
 
-This project is licensed under the MIT License. See LICENSE.
+[MIT](LICENSE). Created and maintained by [Tino Britty J](https://github.com/brittytino).

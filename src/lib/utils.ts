@@ -1,32 +1,16 @@
-import { type ClassValue, clsx } from 'clsx';
+import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 
-export function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs));
-}
+export const cn = (...inputs: ClassValue[]) => twMerge(clsx(inputs));
 
-export function formatDate(date: Date | string): string {
-  const d = new Date(date);
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(d);
-}
+export const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
-export function getStreakColor(streak: number): string {
-  if (streak >= 30) return 'text-purple-500';
-  if (streak >= 14) return 'text-blue-500';
-  if (streak >= 7) return 'text-green-500';
-  if (streak >= 3) return 'text-yellow-500';
-  return 'text-gray-500';
-}
-
-export function getStreakEmoji(streak: number): string {
-  if (streak >= 30) return '🏆';
-  if (streak >= 14) return '💎';
-  if (streak >= 7) return '🔥';
-  if (streak >= 3) return '⭐';
-  return '🌱';
+/** Where to go after signing in. Only ever a page on this site. */
+export function safeNext(value: string | null | undefined, fallback = '/dashboard'): string {
+  if (!value?.startsWith('/') || value.startsWith('//') || value.includes('\\')) return fallback;
+  try {
+    return new URL(value, 'http://site.invalid').origin === 'http://site.invalid' ? value : fallback;
+  } catch {
+    return fallback;
+  }
 }

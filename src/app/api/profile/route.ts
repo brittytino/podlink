@@ -1,51 +1,42 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { getServerSession } from '@/lib/auth-helper';
-import prisma from '@/lib/prisma';
+import { z } from 'zod';
+import { ApiError, readBody, route } from '@/lib/api';
+import { goalLabel } from '@/lib/goals';
+import { prisma } from '@/lib/prisma';
+import { limit } from '@/lib/rate-limit';
+import { emitToPod } from '@/lib/realtime';
+import { requireUser } from '@/lib/session';
+import { availability, awayNote, displayName, goal, timezone } from '@/lib/validation';
 
-export async function GET(req: NextRequest) {
-  try {
-    const session = await getServerSession();
-    if (!session?.user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+const Body = z.object({
+  displayName: displayName.optional(),
+  timezone: timezone.optional(),
+  availability: availability.optional(),
+  awayNote: awayNote.optional(),
+  goal: goal.optional(),
+  remindersEnabled: z.boolean().optional(),
+  reminderHour: z.number().int().min(0).max(23).optional(),
+});
 
-    const user = await prisma.user.findUnique({
-      where: { id: session.user.id },
-      select: {
-        id: true,
-        fullName: true,
-        username: true,
-        email: true,
-        avatarUrl: true,
-        goalType: true,
-        goalDescription: true,
-        goalCategory: true,
-        timezone: true,
-        availabilityHours: true,
-        currentStreak: true,
-        lastCheckIn: true,
-        createdAt: true,
-      },
-    });
-
-    if (!user) {
-      return NextResponse.json({ error: 'User not found' }, { status: 404 });
-    }
-
-    // Note: gender field will be available after running migration
-    // For now, we'll access it directly from the full user object
-    const fullUser = await prisma.user.findUnique({
-      where: { id: session.user.id },
-    });
-
-    return NextResponse.json({ 
-      user: {
-        ...user,
-        gender: (fullUser as any)?.gender || null,
-      }
-    });
-  } catch (error) {
-    console.error('Get profile error:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
-  }
-}
+export const PATCH = route(async (req) => {
+  const user = await requireUser();
+  await limit('write', user.id);
+  const body = await readBody(req, Body);
+  if (body.goal && !goalLabel(body.goal.goalCategory)) throw new ApiError(400, 'Pick a goal from the list.');
+  await prisma.user.update({
+    where: { id: user.id },
+    data: {
+      displayName: body.displayName,
+      timezone: body.timezone,
+      availabilityHours: body.availability,
+      availabilityMessage: body.awayNote === undefined ? undefined : body.awayNote || null,
+      remindersEnabled: body.remindersEnabled,
+      reminderHour: body.reminderHour,
+      ...(body.goal && {
+        goalType: body.goal.goalType,
+        goalCategory: body.goal.goalCategory,
+        goalDescription: body.goal.goalDescription || null,
+      }),
+    },
+  });
+  if (user.podId && (body.displayName || body.goal)) await emitToPod(user.podId, 'pod:changed', {});
+});

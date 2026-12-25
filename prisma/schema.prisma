@@ -4,203 +4,296 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+  // Any PostgreSQL 14+ works. On a pooled provider (Neon, Supabase) use the pooled URL here and
+  // run migrations with DATABASE_URL pointed at the direct one.
   url      = env("DATABASE_URL")
-  // Optimize for Neon free tier
-  // Use connection pooling URL (ends with -pooler) for better performance
-  // Direct connection URL (without -pooler) for migrations
 }
 
 model User {
-  id                String    @id @default(uuid())
-  email             String    @unique
-  username          String    @unique
-  password          String?
-  fullName          String    @map("full_name")
-  displayName       String?   @map("display_name") // Anonymous name shown to others
-  avatarUrl         String?   @map("avatar_url")
-  timezone          String    @default("UTC")
-  availabilityHours Json      @map("availability_hours")
-  goalType          GoalType? @map("goal_type")
-  goalDescription   String?   @map("goal_description")
-  goalCategory      String?   @map("goal_category")
-  gender            String?   // Added gender field
-  currentStreak     Int       @default(0) @map("current_streak")
-  lastCheckIn       DateTime? @map("last_check_in")
-  lastSuccessfulDay DateTime? @map("last_successful_day") // Last day user completed successfully
-  restoresUsedThisMonth Int   @default(0) @map("restores_used_this_month")
-  restoresResetAt   DateTime  @default(now()) @map("restores_reset_at") // Track when restores were last reset
-  isDemoAccount     Boolean   @default(false) @map("is_demo_account")
-  onboardingComplete Boolean  @default(false) @map("onboarding_complete")
-  podId             String?   @map("pod_id")
-  availabilityMessage String? @map("availability_message")
-  isAI              Boolean   @default(false) @map("is_ai")
-  
-  // Email verification fields
-  emailVerified     Boolean   @default(false) @map("email_verified")
-  verificationToken String?   @unique @map("verification_token")
+  id                    String    @id @default(uuid())
+  email                 String    @unique
+  username              String    @unique
+  password              String?
+  fullName              String    @map("full_name")
+  displayName           String?   @map("display_name") // Anonymous name shown to others
+  avatarUrl             String?   @map("avatar_url")
+  timezone              String    @default("UTC")
+  availabilityHours     Json      @map("availability_hours")
+  goalType              GoalType? @map("goal_type")
+  goalDescription       String?   @map("goal_description")
+  goalCategory          String?   @map("goal_category")
+  gender                String? // Added gender field
+  currentStreak         Int       @default(0) @map("current_streak")
+  lastCheckIn           DateTime? @map("last_check_in")
+  lastSuccessfulDay     DateTime? @map("last_successful_day") // Last day user completed successfully
+  restoresUsedThisMonth Int       @default(0) @map("restores_used_this_month")
+  restoresResetAt       DateTime  @default(now()) @map("restores_reset_at") // Track when restores were last reset
+  isDemoAccount         Boolean   @default(false) @map("is_demo_account")
+  onboardingComplete    Boolean   @default(false) @map("onboarding_complete")
+  podId                 String?   @map("pod_id")
+  podLastReadAt         DateTime? @map("pod_last_read_at")
+  availabilityMessage   String?   @map("availability_message")
+  isAI                  Boolean   @default(false) @map("is_ai")
+
+  longestStreak Int @default(0) @map("longest_streak")
+
+  // Account access
+  role           UserRole  @default(MEMBER)
+  suspendedAt    DateTime? @map("suspended_at")
+  sessionVersion Int       @default(0) @map("session_version") // Bumped to sign out every device
+
+  // Email verification and password reset. Reset tokens are stored hashed.
+  emailVerified           Boolean   @default(false) @map("email_verified")
+  verificationToken       String?   @unique @map("verification_token")
   verificationTokenExpiry DateTime? @map("verification_token_expiry")
-  
-  pod               Pod?               @relation(fields: [podId], references: [id])
+  passwordResetHash       String?   @unique @map("password_reset_hash")
+  passwordResetExpiry     DateTime? @map("password_reset_expiry")
+
+  // Daily reminder, in the member's own time zone
+  remindersEnabled Boolean   @default(false) @map("reminders_enabled")
+  reminderHour     Int       @default(20) @map("reminder_hour")
+  lastRemindedOn   DateTime? @map("last_reminded_on")
+
+  pod               Pod?                @relation("PodMembers", fields: [podId], references: [id])
+  ownedPods         Pod[]               @relation("PodOwner")
+  blocksMade        UserBlock[]         @relation("BlocksMade")
+  blocksReceived    UserBlock[]         @relation("BlocksReceived")
+  pushSubscriptions PushSubscription[]
+  reactions         MessageReaction[]
+  reportsMade       MessageReport[]
   crisisAlerts      CrisisAlert[]
   messages          PodMessage[]
   checkIns          CheckIn[]
   streakRestores    StreakRestore[]
   toolkitItems      CrisisToolkitItem[]
   achievements      Achievement[]
-  
-  createdAt         DateTime  @default(now()) @map("created_at")
-  updatedAt         DateTime  @updatedAt @map("updated_at")
 
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([podId])
   @@map("users")
 }
 
 model Pod {
-  id           String    @id @default(uuid())
-  name         String
-  totalStreak  Int       @default(0) @map("total_streak")
-  podType      PodType   @default(REAL) @map("pod_type")
-  goalType     GoalType? @map("goal_type") // Match users with same mindset (quit or build)
-  goalCategory String?   @map("goal_category")
-  lastShownMessageUserId String? @map("last_shown_message_user_id")
-  
-  members      User[]
+  id                     String    @id @default(uuid())
+  name                   String
+  totalStreak            Int       @default(0) @map("total_streak")
+  podType                PodType   @default(REAL) @map("pod_type")
+  goalType               GoalType? @map("goal_type") // Match users with same mindset (quit or build)
+  goalCategory           String?   @map("goal_category")
+  lastShownMessageUserId String?   @map("last_shown_message_user_id")
+
+  // Private pods are joined with an invite code only: never matched into, never on the leaderboard
+  isPrivate  Boolean @default(false) @map("is_private")
+  inviteCode String? @unique @map("invite_code")
+  maxMembers Int     @default(6) @map("max_members")
+  ownerId    String? @map("owner_id")
+
+  owner        User?         @relation("PodOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  members      User[]        @relation("PodMembers")
   messages     PodMessage[]
   crisisAlerts CrisisAlert[]
   achievements Achievement[]
-  
-  createdAt    DateTime  @default(now()) @map("created_at")
-  updatedAt    DateTime  @updatedAt @map("updated_at")
 
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([podType, isPrivate, goalType])
+  @@index([totalStreak(sort: Desc)])
   @@map("pods")
 }
 
 model CrisisAlert {
-  id            String        @id @default(uuid())
-  userId        String        @map("user_id")
-  podId         String        @map("pod_id")
-  message       String?
-  status        AlertStatus   @default(ACTIVE)
-  responseCount Int           @default(0) @map("response_count")
-  lastShownMessageUserId String? @map("last_shown_message_user_id")
-  aiResponses   Json?         @map("ai_responses")
-  
-  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  pod           Pod           @relation(fields: [podId], references: [id], onDelete: Cascade)
-  responses     PodMessage[]
-  
-  createdAt     DateTime      @default(now()) @map("created_at")
-  resolvedAt    DateTime?     @map("resolved_at")
+  id                     String      @id @default(uuid())
+  userId                 String      @map("user_id")
+  podId                  String      @map("pod_id")
+  message                String?
+  status                 AlertStatus @default(ACTIVE)
+  responseCount          Int         @default(0) @map("response_count")
+  lastShownMessageUserId String?     @map("last_shown_message_user_id")
+  aiResponses            Json?       @map("ai_responses")
 
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pod       Pod          @relation(fields: [podId], references: [id], onDelete: Cascade)
+  responses PodMessage[]
+
+  createdAt  DateTime  @default(now()) @map("created_at")
+  resolvedAt DateTime? @map("resolved_at")
+
+  @@index([podId, status, createdAt])
+  @@index([userId, createdAt])
   @@map("crisis_alerts")
 }
 
 model PodMessage {
-  id               String       @id @default(uuid())
-  podId            String       @map("pod_id")
-  userId           String       @map("user_id")
-  messageText      String       @map("message_text")
-  imageUrl         String?      @map("image_url")
-  isCrisisResponse Boolean      @default(false) @map("is_crisis_response")
-  alertId          String?      @map("alert_id")
-  isDeleted        Boolean      @default(false) @map("is_deleted")
-  deletedReason    String?      @map("deleted_reason")
-  
-  pod              Pod          @relation(fields: [podId], references: [id], onDelete: Cascade)
-  user             User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  alert            CrisisAlert? @relation(fields: [alertId], references: [id], onDelete: SetNull)
-  reactions        MessageReaction[]
-  reports          MessageReport[]
-  
-  createdAt        DateTime     @default(now()) @map("created_at")
+  id               String  @id @default(uuid())
+  podId            String  @map("pod_id")
+  userId           String  @map("user_id")
+  messageText      String  @map("message_text")
+  imageUrl         String? @map("image_url")
+  isCrisisResponse Boolean @default(false) @map("is_crisis_response")
+  isAutoReply      Boolean @default(false) @map("is_auto_reply") // Sent on a member's behalf, and labelled so
+  alertId          String? @map("alert_id")
+  isDeleted        Boolean @default(false) @map("is_deleted")
+  deletedReason    String? @map("deleted_reason")
 
+  pod       Pod               @relation(fields: [podId], references: [id], onDelete: Cascade)
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  alert     CrisisAlert?      @relation(fields: [alertId], references: [id], onDelete: SetNull)
+  reactions MessageReaction[]
+  reports   MessageReport[]
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([podId, createdAt(sort: Desc)])
+  @@index([alertId])
   @@map("pod_messages")
 }
 
 model MessageReaction {
-  id         String     @id @default(uuid())
-  messageId  String     @map("message_id")
-  userId     String     @map("user_id")
-  emoji      String
-  
-  message    PodMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
-  
-  createdAt  DateTime   @default(now()) @map("created_at")
+  id        String @id @default(uuid())
+  messageId String @map("message_id")
+  userId    String @map("user_id")
+  emoji     String
+
+  message PodMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now()) @map("created_at")
 
   @@unique([messageId, userId, emoji])
   @@map("message_reactions")
 }
 
 model MessageReport {
-  id         String     @id @default(uuid())
-  messageId  String     @map("message_id")
-  reportedBy String     @map("reported_by")
+  id         String       @id @default(uuid())
+  messageId  String       @map("message_id")
+  reportedBy String       @map("reported_by")
   reason     String?
   status     ReportStatus @default(PENDING)
-  
-  message    PodMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
-  
-  createdAt  DateTime   @default(now()) @map("created_at")
+  resolvedAt DateTime?    @map("resolved_at")
+  resolvedBy String?      @map("resolved_by")
+
+  message  PodMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  reporter User       @relation(fields: [reportedBy], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now()) @map("created_at")
 
   @@unique([messageId, reportedBy])
+  @@index([status, createdAt])
   @@map("message_reports")
 }
 
 model CheckIn {
-  id             String   @id @default(uuid())
-  userId         String   @map("user_id")
-  stayedOnTrack  Boolean  @map("stayed_on_track")
-  date           DateTime @default(now())
-  
-  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  
-  createdAt      DateTime @default(now()) @map("created_at")
+  id            String   @id @default(uuid())
+  userId        String   @map("user_id")
+  stayedOnTrack Boolean  @map("stayed_on_track")
+  // The member's local calendar day, stored as midnight UTC of that day. See src/lib/calendar.ts
+  date          DateTime @default(now())
+  mood          Int? // 1 (rough) to 5 (great)
+  note          String? // Private to the member
+  restored      Boolean  @default(false) // A missed or slipped day covered with a restore
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now()) @map("created_at")
 
   @@unique([userId, date])
   @@map("check_ins")
 }
 
 model StreakRestore {
-  id            String   @id @default(uuid())
-  userId        String   @map("user_id")
-  restoredDate  DateTime @map("restored_date") // The date that was restored
-  streakAtRestore Int    @map("streak_at_restore") // Streak value when restore was used
-  month         Int      // Month when restore was used (1-12)
-  year          Int      // Year when restore was used
-  
-  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  
-  createdAt     DateTime @default(now()) @map("created_at")
+  id              String   @id @default(uuid())
+  userId          String   @map("user_id")
+  restoredDate    DateTime @map("restored_date") // The date that was restored
+  streakAtRestore Int      @map("streak_at_restore") // Streak value when restore was used
+  month           Int // Month when restore was used (1-12)
+  year            Int // Year when restore was used
 
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId, createdAt])
   @@map("streak_restores")
 }
 
 model CrisisToolkitItem {
-  id            String   @id @default(uuid())
-  userId        String   @map("user_id")
+  id            String @id @default(uuid())
+  userId        String @map("user_id")
   title         String
   description   String
-  orderPosition Int      @map("order_position")
-  
-  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  
-  createdAt     DateTime @default(now()) @map("created_at")
-  updatedAt     DateTime @updatedAt @map("updated_at")
+  orderPosition Int    @map("order_position")
 
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([userId, orderPosition])
   @@map("crisis_toolkit_items")
 }
 
 model Achievement {
-  id        String          @id @default(uuid())
-  podId     String?         @map("pod_id")
-  userId    String?         @map("user_id")
-  badgeType BadgeType       @map("badge_type")
-  
-  pod       Pod?            @relation(fields: [podId], references: [id], onDelete: Cascade)
-  user      User?           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  
-  earnedAt  DateTime        @default(now()) @map("earned_at")
+  id        String    @id @default(uuid())
+  podId     String?   @map("pod_id")
+  userId    String?   @map("user_id")
+  badgeType BadgeType @map("badge_type")
 
+  pod  Pod?  @relation(fields: [podId], references: [id], onDelete: Cascade)
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  earnedAt DateTime @default(now()) @map("earned_at")
+
+  @@unique([userId, badgeType])
+  @@index([podId])
   @@map("achievements")
+}
+
+model UserBlock {
+  id        String @id @default(uuid())
+  blockerId String @map("blocker_id")
+  blockedId String @map("blocked_id")
+
+  blocker User @relation("BlocksMade", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked User @relation("BlocksReceived", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId])
+  @@map("user_blocks")
+}
+
+model PushSubscription {
+  id       String @id @default(uuid())
+  userId   String @map("user_id")
+  endpoint String @unique
+  p256dh   String
+  auth     String
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("push_subscriptions")
+}
+
+// Request counters, kept in the database so limits hold across processes and restarts
+model RateLimit {
+  key       String   @id
+  hits      Int
+  expiresAt DateTime @map("expires_at")
+
+  @@index([expiresAt])
+  @@map("rate_limits")
+}
+
+enum UserRole {
+  MEMBER
+  ADMIN
 }
 
 enum GoalType {
@@ -218,6 +311,9 @@ enum BadgeType {
   THIRTY_DAY_STREAK
   INSTANT_RESPONDER
   POD_CHAMPION
+  FIRST_CHECK_IN
+  HUNDRED_DAY_STREAK
+  COMEBACK
 }
 
 enum PodType {
