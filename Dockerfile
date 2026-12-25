@@ -5,7 +5,10 @@ COPY package.json package-lock.json ./
 COPY prisma ./prisma
 RUN npm ci
 COPY . .
-ENV NEXT_TELEMETRY_DISABLED=1
+# Both become part of the built pages
+ARG NEXTAUTH_URL=http://localhost:3000
+ARG NEXT_PUBLIC_RECAPTCHA_SITE_KEY=
+ENV NEXT_TELEMETRY_DISABLED=1 NEXTAUTH_URL=$NEXTAUTH_URL NEXT_PUBLIC_RECAPTCHA_SITE_KEY=$NEXT_PUBLIC_RECAPTCHA_SITE_KEY
 RUN npm run build && npm prune --omit=dev
 
 FROM node:22-bookworm-slim

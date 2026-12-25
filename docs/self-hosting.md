@@ -15,7 +15,7 @@ Set these in `.env`:
 | `CRON_SECRET` | Another random value. Turns on reminders and ending old streaks. |
 | `POSTGRES_PASSWORD` | Set it before the first start. Letters and digits only. |
 
-Then `docker compose up -d`. Compose sets `DATABASE_URL` itself. The database is updated on every start.
+Then `docker compose up -d --build`. Use `--build` again whenever you change `NEXTAUTH_URL`. Compose sets `DATABASE_URL` itself. The database is updated on every start.
 
 Make yourself a moderator after signing up:
 
