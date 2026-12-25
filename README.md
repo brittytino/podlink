@@ -10,11 +10,13 @@ Small, anonymous accountability pods with daily check-ins, live chat and help wh
 [![CI](https://github.com/brittytino/podlink-accountability-pods/actions/workflows/ci.yml/badge.svg)](https://github.com/brittytino/podlink-accountability-pods/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-[Live site](https://podlink-chi.vercel.app) · [Run your own](docs/self-hosting.md) · [Contribute](CONTRIBUTING.md)
+[![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
+
+[Live site](https://podlink-chi.vercel.app) · [Run your own](docs/self-hosting.md) · [Documentation](#documentation) · [Contribute](CONTRIBUTING.md) · [Report a bug](https://github.com/brittytino/podlink-accountability-pods/issues/new/choose)
 
 </div>
 
-![The Today page: a daily check-in next to a ring showing who in the pod has checked in](docs/images/today.png)
+![The PodLink home page](docs/images/home.png)
 
 Habit apps are good at counting days. They're less good at the evening when counting isn't enough. PodLink puts up to five people with a similar goal in that evening with you.
 
@@ -29,9 +31,23 @@ Habit apps are good at counting days. They're less good at the evening when coun
 - **For everyone.** Keyboard and screen reader friendly, light and dark, installable on a phone.
 - **Optional AI companion.** Always labelled as AI. Works with any OpenAI-compatible service, including a local one. Off unless you set it up.
 
-| Chat with your pod | On a phone |
+## Screenshots
+
+The names and messages are made-up demo data.
+
+| Check in once a day | Talk with your pod |
 | --- | --- |
-| ![Pod chat in the dark theme](docs/images/pod-dark.png) | <img src="docs/images/today-phone.png" width="260" alt="The Today page on a phone" /> |
+| ![Today page with a check-in form and a ring showing who has checked in](docs/images/today.png) | ![Pod chat beside the list of members](docs/images/pod.png) |
+| **See your progress** | **Keep what helps close by** |
+| ![Progress page with streaks and a calendar of days](docs/images/progress.png) | ![Toolkit page with a breathing exercise and saved ideas](docs/images/toolkit.png) |
+| **Find a crisis line, no account needed** | **Dark theme** |
+| ![Crisis lines page](docs/images/crisis.png) | ![Pod chat in the dark theme](docs/images/pod-dark.png) |
+
+<p align="center">
+  <img src="docs/images/today-phone.png" width="250" alt="Today page on a phone" />
+  <img src="docs/images/pod-phone.png" width="250" alt="Pod chat on a phone" />
+  <img src="docs/images/crisis-phone.png" width="250" alt="Crisis lines on a phone" />
+</p>
 
 ## Run it
 
@@ -58,9 +74,21 @@ npm run dev
 
 With the demo data, sign in as `moth@demo.podlink.invalid`, password `podlink-demo`.
 
+## Documentation
+
+| | |
+| --- | --- |
+| [Self-hosting](docs/self-hosting.md) | HTTPS, backups, upgrades and every setting |
+| [Development](docs/development.md) | Where things are, and how to run the tests |
+| [Architecture](docs/ARCHITECTURE.md) | How it fits together, why, and its known limits |
+| [Contributing](CONTRIBUTING.md) | How to help, with or without code |
+| [Code of conduct](CODE_OF_CONDUCT.md) | How we treat each other |
+| [Security policy](SECURITY.md) | How to report a problem privately |
+| [Changelog](CHANGELOG.md) | What changed |
+
 ## Built with
 
-Next.js, React, TypeScript, Tailwind CSS, Prisma, PostgreSQL and Socket.IO. [How it fits together](docs/ARCHITECTURE.md).
+Next.js, React, TypeScript, Tailwind CSS, Prisma, PostgreSQL and Socket.IO.
 
 ## Help out
 
